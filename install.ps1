@@ -11,15 +11,15 @@
     Cualquier skill existente de otro origen en las carpetas destino permanece intacta.
 
 .EXAMPLE
-    .\install.bat
+    .\install.ps1
     Abre el menu interactivo.
 
 .EXAMPLE
-    .\install.bat -Mode global -IncludeTools
+    .\install.ps1 -Mode global -IncludeTools
     Enlaza cada skill propia en $HOME\.agents\skills y en Antigravity, Claude, Cursor y Codex.
 
 .EXAMPLE
-    .\install.bat -Mode project -ProjectPath "C:\Proyectos\mi-app"
+    .\install.ps1 -Mode project -ProjectPath "C:\Proyectos\mi-app"
     Enlaza cada skill propia en C:\Proyectos\mi-app\.agents\skills\<skill>.
 #>
 [CmdletBinding()]
@@ -53,7 +53,6 @@ $SourceSkills = Join-Path $SourceAgents "skills"
 function Show-Help {
     Write-Host @'
 Uso:
-  .\install.bat [opciones]
   .\install.ps1 [opciones]
 
 Modos (-Mode):
@@ -73,11 +72,11 @@ Opciones:
   -Help                 Muestra esta ayuda
 
 Ejemplos:
-  .\install.bat -Mode global
-  .\install.bat -Mode global -IncludeTools -Prune
-  .\install.bat -Mode project -ProjectPath "C:\mi-proyecto"
-  .\install.bat -Mode status
-  .\install.bat -Mode uninstall -IncludeTools
+  .\install.ps1 -Mode global
+  .\install.ps1 -Mode global -IncludeTools -Prune
+  .\install.ps1 -Mode project -ProjectPath "C:\mi-proyecto"
+  .\install.ps1 -Mode status
+  .\install.ps1 -Mode uninstall -IncludeTools
 '@
 }
 

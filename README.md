@@ -26,8 +26,7 @@ agent-skills/
 │   └── skills/               # Aquí guardas únicamente tus skills propias
 ├── templates/
 │   └── SKILL.md.example      # Plantilla base para crear nuevas skills
-├── install.bat               # Ejecutable para Windows (doble clic o terminal)
-├── install.ps1               # Script PowerShell para Windows
+├── install.ps1               # Script ejecutable PowerShell para Windows
 ├── install.sh                # Script Bash ejecutable para macOS / Linux
 ├── .gitattributes
 ├── .gitignore
@@ -45,42 +44,52 @@ agent-skills/
 
 ---
 
-## Uso en Windows
+## Uso en Windows (PowerShell)
 
-Puedes hacer **doble clic** en `install.bat` para abrir el menú interactivo o ejecutarlo desde PowerShell / CMD. `install.bat` lanza `install.ps1` con `-ExecutionPolicy Bypass`, por lo que funciona aunque PowerShell tenga la ejecución de scripts restringida.
+Ejecuta `install.ps1` desde PowerShell:
 
 ### Menú interactivo
 
 ```powershell
-.\install.bat
+.\install.ps1
 ```
 
-### Comandos directos (Windows)
+### Comandos directos
 
 ```powershell
 # Enlazar cada skill propia en %USERPROFILE%\.agents\skills\<skill>
-.\install.bat -Mode global
+.\install.ps1 -Mode global
 
 # Enlazar en global + herramientas (Antigravity, Claude Code, Cursor, Codex)
-.\install.bat -Mode global -IncludeTools
+.\install.ps1 -Mode global -IncludeTools
 
 # Enlazar en un proyecto específico: <proyecto>\.agents\skills\<skill>
-.\install.bat -Mode project -ProjectPath "C:\Ruta\A\Tu\Proyecto"
+.\install.ps1 -Mode project -ProjectPath "C:\Ruta\A\Tu\Proyecto"
 
 # Ver estado de tus skills y cuántas skills externas conviven
-.\install.bat -Mode status
+.\install.ps1 -Mode status
 
 # Limpiar enlaces huérfanos si eliminaste una skill del repo
-.\install.bat -Mode global -IncludeTools -Prune
+.\install.ps1 -Mode global -IncludeTools -Prune
 
 # Simular sin modificar archivos
-.\install.bat -Mode global -IncludeTools -DryRun
+.\install.ps1 -Mode global -IncludeTools -DryRun
 
 # Desinstalar únicamente los enlaces que apuntan a este repo
-.\install.bat -Mode uninstall -IncludeTools
+.\install.ps1 -Mode uninstall -IncludeTools
 ```
 
-> **Notas sobre Windows:**
+> **Si PowerShell bloquea la ejecución de scripts:**
+> Puedes ejecutarlo directamente con:
+> ```powershell
+> powershell -ExecutionPolicy Bypass -File .\install.ps1
+> ```
+> O habilitar scripts locales para tu usuario una sola vez:
+> ```powershell
+> Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+> ```
+
+> **Notas sobre enlaces en Windows:**
 > - Los `SymbolicLink` nativos requieren **Modo para programadores** activo (`Configuración > Sistema > Para programadores`) o una terminal como **Administrador**.
 > - Con el modo por defecto (`-LinkType auto`), si no hay permisos para `SymbolicLink`, se crea un **Directory Junction (`/J`)** sin necesidad de administrador.
 > - Si ya existe una carpeta real con el mismo nombre de una de tus skills, el script **la respeta y no la borra**; usa `-Force` solo si deseas moverla primero a `<skill>.backup.<fecha>`.
