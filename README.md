@@ -7,23 +7,22 @@ Repositorio personal de skills para agentes de IA, con instaladores para **Windo
 En lugar de reemplazar toda la carpeta `.agents` o `.agents/skills`, los instaladores:
 
 1. Mantienen `.agents/skills/` del destino como una **carpeta real**.
-2. Enlazan individualmente cada carpeta propia ubicada en `<repo>/.agents/skills/<mi-skill>/` dentro del destino (`<destino>/.agents/skills/<mi-skill>`).
+2. Enlazan individualmente cada carpeta propia ubicada en `<repo>/skills/<mi-skill>/` dentro del destino (`<destino>/.agents/skills/<mi-skill>`).
 3. Dejan intactas todas las demás skills instaladas desde otros orígenes (marketplaces, plugins, `npx skills`, skills locales de un proyecto, etc.).
 4. Al desinstalar (`uninstall`), solo eliminan los enlaces que apuntan a este repositorio.
 
 ```text
 destino/.agents/skills/
 ├── skill-de-otro-origen/          # Carpeta o symlink externo (intacto)
-├── mi-skill-1 -> <repo>/.agents/skills/mi-skill-1
-└── mi-skill-2 -> <repo>/.agents/skills/mi-skill-2
+├── mi-skill-1 -> <repo>/skills/mi-skill-1
+└── mi-skill-2 -> <repo>/skills/mi-skill-2
 ```
 
 ## Estructura del repositorio
 
 ```text
 agent-skills/
-├── .agents/
-│   └── skills/               # Aquí guardas únicamente tus skills propias
+├── skills/                   # Aquí guardas únicamente tus skills propias
 ├── templates/
 │   └── SKILL.md.example      # Plantilla base para crear nuevas skills
 ├── install.ps1               # Script ejecutable PowerShell para Windows
@@ -37,7 +36,7 @@ agent-skills/
 
 ## Cómo agregar una nueva skill
 
-1. Crea una carpeta dentro de `.agents/skills/`, por ejemplo `.agents/skills/mi-skill/`.
+1. Crea una carpeta dentro de `skills/`, por ejemplo `skills/mi-skill/`.
 2. Copia `templates/SKILL.md.example` dentro de esa carpeta y renómbralo a `SKILL.md`.
 3. Edita el frontmatter YAML (`name`, `description`) y las instrucciones de la skill.
 4. Vuelve a ejecutar el instalador para enlazar la nueva skill (con `-Prune` / `--prune` si también eliminaste alguna skill del repo).
@@ -145,13 +144,13 @@ New-Item -ItemType Directory -Path "$HOME\.agents\skills" -Force | Out-Null
 # Enlace global (usa -ItemType Junction si no tienes Modo para programadores o permisos de Admin)
 New-Item -ItemType SymbolicLink `
   -Path "$HOME\.agents\skills\<nombre-skill>" `
-  -Target "<ruta-repo>\.agents\skills\<nombre-skill>"
+  -Target "<ruta-repo>\skills\<nombre-skill>"
 
 # Enlace para un proyecto específico
 New-Item -ItemType Directory -Path "<ruta-proyecto>\.agents\skills" -Force | Out-Null
 New-Item -ItemType SymbolicLink `
   -Path "<ruta-proyecto>\.agents\skills\<nombre-skill>" `
-  -Target "<ruta-repo>\.agents\skills\<nombre-skill>"
+  -Target "<ruta-repo>\skills\<nombre-skill>"
 ```
 
 ### macOS / Linux
@@ -159,11 +158,11 @@ New-Item -ItemType SymbolicLink `
 ```bash
 # Enlace global
 mkdir -p ~/.agents/skills
-ln -s "<ruta-repo>/.agents/skills/<nombre-skill>" ~/.agents/skills/<nombre-skill>
+ln -s "<ruta-repo>/skills/<nombre-skill>" ~/.agents/skills/<nombre-skill>
 
 # Enlace para un proyecto específico
 mkdir -p "<ruta-proyecto>/.agents/skills"
-ln -s "<ruta-repo>/.agents/skills/<nombre-skill>" "<ruta-proyecto>/.agents/skills/<nombre-skill>"
+ln -s "<ruta-repo>/skills/<nombre-skill>" "<ruta-proyecto>/.agents/skills/<nombre-skill>"
 ```
 
 ---
@@ -172,9 +171,9 @@ ln -s "<ruta-repo>/.agents/skills/<nombre-skill>" "<ruta-proyecto>/.agents/skill
 
 | Alcance | Carpeta destino (real) | Enlaces creados por cada skill |
 | --- | --- | --- |
-| Global | `~/.agents/skills/` (`%USERPROFILE%\.agents\skills\`) | `<destino>/<skill>` → `.agents/skills/<skill>` |
-| Antigravity (`--include-tools`) | `~/.gemini/antigravity/skills/` | `<destino>/<skill>` → `.agents/skills/<skill>` |
-| Claude Code (`--include-tools`) | `~/.claude/skills/` | `<destino>/<skill>` → `.agents/skills/<skill>` |
-| Cursor (`--include-tools`) | `~/.cursor/skills/` | `<destino>/<skill>` → `.agents/skills/<skill>` |
-| Codex (`--include-tools`) | `~/.codex/skills/` | `<destino>/<skill>` → `.agents/skills/<skill>` |
-| Proyecto (`--project`) | `<proyecto>/.agents/skills/` | `<destino>/<skill>` → `.agents/skills/<skill>` |
+| Global | `~/.agents/skills/` (`%USERPROFILE%\.agents\skills\`) | `<destino>/<skill>` → `skills/<skill>` |
+| Antigravity (`--include-tools`) | `~/.gemini/antigravity/skills/` | `<destino>/<skill>` → `skills/<skill>` |
+| Claude Code (`--include-tools`) | `~/.claude/skills/` | `<destino>/<skill>` → `skills/<skill>` |
+| Cursor (`--include-tools`) | `~/.cursor/skills/` | `<destino>/<skill>` → `skills/<skill>` |
+| Codex (`--include-tools`) | `~/.codex/skills/` | `<destino>/<skill>` → `skills/<skill>` |
+| Proyecto (`--project`) | `<proyecto>/.agents/skills/` | `<destino>/<skill>` → `skills/<skill>` |

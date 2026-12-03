@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     En lugar de reemplazar toda la carpeta .\.agents o .\.agents\skills, este script recorre cada skill
-    propia ubicada en <repo>\.agents\skills\<nombre-skill> y crea un enlace individual dentro de:
+    propia ubicada en <repo>\skills\<nombre-skill> y crea un enlace individual dentro de:
       - Global: $HOME\.agents\skills\<nombre-skill> (y opcionalmente en .gemini\antigravity\skills, .claude\skills, .cursor\skills, .codex\skills)
       - Proyecto: <proyecto>\.agents\skills\<nombre-skill> (y opcionalmente en .claude\skills, .cursor\skills, .codex\skills del proyecto)
 
@@ -47,8 +47,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
 $RepoRoot = $PSScriptRoot
-$SourceAgents = Join-Path $RepoRoot ".agents"
-$SourceSkills = Join-Path $SourceAgents "skills"
+$SourceSkills = Join-Path $RepoRoot "skills"
 
 function Show-Help {
     Write-Host @'
@@ -137,10 +136,8 @@ function Test-TargetBelongsToRepo {
     param([string]$NormalizedTarget)
     if ([string]::IsNullOrWhiteSpace($NormalizedTarget)) { return $false }
     $normRepoSkills = Normalize-PathValue $SourceSkills
-    $normRepoAgents = Normalize-PathValue $SourceAgents
     return (
         $NormalizedTarget -eq $normRepoSkills -or
-        $NormalizedTarget -eq $normRepoAgents -or
         $NormalizedTarget.StartsWith("$normRepoSkills\")
     )
 }
@@ -327,7 +324,7 @@ function Invoke-SyncSkills {
 
     if ($skills.Count -eq 0) {
         Write-Host "[INFO] No hay carpetas de skills propias en $SourceSkills todavia." -ForegroundColor Yellow
-        Write-Host "       Crea carpetas como .agents\skills\mi-skill\SKILL.md y vuelve a ejecutar." -ForegroundColor Gray
+        Write-Host "       Crea carpetas como skills\mi-skill\SKILL.md y vuelve a ejecutar." -ForegroundColor Gray
     }
 
     foreach ($entry in $TargetDirs) {

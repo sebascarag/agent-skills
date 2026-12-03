@@ -2,8 +2,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-SOURCE_AGENTS="$SCRIPT_DIR/.agents"
-SOURCE_SKILLS="$SOURCE_AGENTS/skills"
+SOURCE_SKILLS="$SCRIPT_DIR/skills"
 
 MODE="menu"
 PROJECT_PATH=""
@@ -67,10 +66,9 @@ resolve_link_target() {
 
 target_belongs_to_repo() {
   local norm_target="$1"
-  local norm_skills norm_agents
+  local norm_skills
   norm_skills="$(resolve_path "$SOURCE_SKILLS")"
-  norm_agents="$(resolve_path "$SOURCE_AGENTS")"
-  [[ "$norm_target" == "$norm_skills" || "$norm_target" == "$norm_agents" || "$norm_target" == "$norm_skills/"* ]]
+  [[ "$norm_target" == "$norm_skills" || "$norm_target" == "$norm_skills/"* ]]
 }
 
 list_repo_skills() {
@@ -222,7 +220,7 @@ sync_target_directories() {
 
   if [[ ${#skills[@]} -eq 0 ]]; then
     echo "[INFO] No hay carpetas de skills propias en $SOURCE_SKILLS todavia."
-    echo "       Crea carpetas como .agents/skills/mi-skill/SKILL.md y vuelve a ejecutar."
+    echo "       Crea carpetas como skills/mi-skill/SKILL.md y vuelve a ejecutar."
   fi
 
   local entry label dest_dir
