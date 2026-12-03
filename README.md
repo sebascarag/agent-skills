@@ -1,13 +1,29 @@
 # agent-skills
 
-Repositorio centralizado de skills para agentes de IA, con instaladores ejecutables para **Windows** y **macOS** que crean enlaces simbólicos hacia `.\.agents` (`.agents/`).
+Repositorio personal de skills para agentes de IA, con instaladores para **Windows** y **macOS/Linux** que crean enlaces simbólicos **por cada skill** dentro de `.\.agents\skills` (`.agents/skills/`), respetando por completo las skills existentes de otros orígenes.
+
+## Cómo funciona (convivencia con otras skills)
+
+En lugar de reemplazar toda la carpeta `.agents` o `.agents/skills`, los instaladores:
+
+1. Mantienen `.agents/skills/` del destino como una **carpeta real**.
+2. Enlazan individualmente cada carpeta propia ubicada en `<repo>/.agents/skills/<mi-skill>/` dentro del destino (`<destino>/.agents/skills/<mi-skill>`).
+3. Dejan intactas todas las demás skills instaladas desde otros orígenes (marketplaces, plugins, `npx skills`, skills locales de un proyecto, etc.).
+4. Al desinstalar (`uninstall`), solo eliminan los enlaces que apuntan a este repositorio.
+
+```text
+destino/.agents/skills/
+├── skill-de-otro-origen/          # Carpeta o symlink externo (intacto)
+├── mi-skill-1 -> <repo>/.agents/skills/mi-skill-1
+└── mi-skill-2 -> <repo>/.agents/skills/mi-skill-2
+```
 
 ## Estructura del repositorio
 
 ```text
 agent-skills/
 ├── .agents/
-│   └── skills/               # Carpeta principal donde viven tus skills
+│   └── skills/               # Aquí guardas únicamente tus skills propias
 ├── templates/
 │   └── SKILL.md.example      # Plantilla base para crear nuevas skills
 ├── install.bat               # Ejecutable para Windows (doble clic o terminal)
@@ -25,12 +41,13 @@ agent-skills/
 1. Crea una carpeta dentro de `.agents/skills/`, por ejemplo `.agents/skills/mi-skill/`.
 2. Copia `templates/SKILL.md.example` dentro de esa carpeta y renómbralo a `SKILL.md`.
 3. Edita el frontmatter YAML (`name`, `description`) y las instrucciones de la skill.
+4. Vuelve a ejecutar el instalador para enlazar la nueva skill (con `-Prune` / `--prune` si también eliminaste alguna skill del repo).
 
 ---
 
 ## Uso en Windows
 
-Puedes hacer **doble clic** en `install.bat` para abrir el menú interactivo o ejecutarlo desde PowerShell / CMD.
+Puedes hacer **doble clic** en `install.bat` para abrir el menú interactivo o ejecutarlo desde PowerShell / CMD. `install.bat` lanza `install.ps1` con `-ExecutionPolicy Bypass`, por lo que funciona aunque PowerShell tenga la ejecución de scripts restringida.
 
 ### Menú interactivo
 
@@ -40,82 +57,79 @@ Puedes hacer **doble clic** en `install.bat` para abrir el menú interactivo o e
 
 ### Comandos directos (Windows)
 
-`install.bat` ejecuta `install.ps1` con `-ExecutionPolicy Bypass`, por lo que funciona incluso si PowerShell tiene la política de ejecución restringida:
-
 ```powershell
-# Enlace global: %USERPROFILE%\.agents -> .\.agents
+# Enlazar cada skill propia en %USERPROFILE%\.agents\skills\<skill>
 .\install.bat -Mode global
 
-# Enlace global + herramientas (Antigravity, Claude Code, Cursor, Codex)
+# Enlazar en global + herramientas (Antigravity, Claude Code, Cursor, Codex)
 .\install.bat -Mode global -IncludeTools
 
-# Enlace para un proyecto específico: <proyecto>\.agents -> .\.agents
+# Enlazar en un proyecto específico: <proyecto>\.agents\skills\<skill>
 .\install.bat -Mode project -ProjectPath "C:\Ruta\A\Tu\Proyecto"
 
-# Ver estado actual de los enlaces
+# Ver estado de tus skills y cuántas skills externas conviven
 .\install.bat -Mode status
+
+# Limpiar enlaces huérfanos si eliminaste una skill del repo
+.\install.bat -Mode global -IncludeTools -Prune
 
 # Simular sin modificar archivos
 .\install.bat -Mode global -IncludeTools -DryRun
 
-# Desinstalar enlaces creados hacia este repo
+# Desinstalar únicamente los enlaces que apuntan a este repo
 .\install.bat -Mode uninstall -IncludeTools
 ```
 
-> **Nota sobre permisos en Windows:**
-> - Los `SymbolicLink` nativos en Windows requieren **Modo para programadores** activo (`Configuración > Sistema > Para programadores`) o ejecutar la terminal como **Administrador**.
-> - Con el modo por defecto (`-LinkType auto`), si no hay permisos para `SymbolicLink`, el script crea automáticamente un **Directory Junction (`/J`)** sin necesidad de permisos de administrador.
-> - Si ya existe una carpeta real en el destino, el script **no la borra**: usa `-Force` para moverla primero a `<carpeta>.backup.<fecha>`.
+> **Notas sobre Windows:**
+> - Los `SymbolicLink` nativos requieren **Modo para programadores** activo (`Configuración > Sistema > Para programadores`) o una terminal como **Administrador**.
+> - Con el modo por defecto (`-LinkType auto`), si no hay permisos para `SymbolicLink`, se crea un **Directory Junction (`/J`)** sin necesidad de administrador.
+> - Si ya existe una carpeta real con el mismo nombre de una de tus skills, el script **la respeta y no la borra**; usa `-Force` solo si deseas moverla primero a `<skill>.backup.<fecha>`.
 
 ---
 
 ## Uso en macOS / Linux
 
-Primero otorga permisos de ejecución (solo la primera vez si fuera necesario):
-
 ```bash
-chmod +x ./install.sh
-```
-
-### Menú interactivo
-
-```bash
-./install.sh
+chmod +x ./install.sh   # Solo si fuera necesario
+./install.sh            # Menú interactivo
 ```
 
 ### Comandos directos
 
 ```bash
-# Enlace global: ~/.agents -> ./.agents
+# Enlazar cada skill propia en ~/.agents/skills/<skill>
 ./install.sh --global
 
-# Enlace global + herramientas (Antigravity, Claude Code, Cursor, Codex)
+# Enlazar en global + herramientas (Antigravity, Claude Code, Cursor, Codex)
 ./install.sh --global --include-tools
 
-# Enlace para un proyecto específico: <proyecto>/.agents -> ./.agents
+# Enlazar en un proyecto específico: <proyecto>/.agents/skills/<skill>
 ./install.sh --project ~/proyectos/mi-app
 
-# Ver estado actual de los enlaces
+# Ver estado de tus skills y cuántas skills externas conviven
 ./install.sh --status
+
+# Limpiar symlinks huérfanos de skills eliminadas del repo
+./install.sh --global --include-tools --prune
 
 # Simular sin modificar archivos
 ./install.sh --global --include-tools --dry-run
 
-# Desinstalar enlaces creados hacia este repo
+# Desinstalar únicamente los symlinks que apuntan a este repo
 ./install.sh --uninstall --include-tools
 ```
 
-> **Nota de seguridad:** Si ya existe un directorio real en la ruta destino, `./install.sh` no lo sobrescribe por defecto. Agrega `--force` para respaldarlo como `<carpeta>.backup.<fecha>` antes de crear el symlink.
+> **Nota de seguridad:** Si en el destino ya existe una skill real con el mismo nombre que una de tus skills, `./install.sh` la respeta y la omite. Usa `--force` únicamente si quieres respaldarla como `<skill>.backup.<fecha>` antes de crear el symlink.
 
 ---
 
-## Rutas que se enlazan
+## Rutas soportadas
 
-| Alcance | Destino del enlace | Apunta a (en este repo) |
+| Alcance | Carpeta destino (real) | Enlaces creados por cada skill |
 | --- | --- | --- |
-| Global | `~/.agents` (`%USERPROFILE%\.agents`) | `.agents/` |
-| Antigravity (`--include-tools`) | `~/.gemini/antigravity/skills` | `.agents/skills/` |
-| Claude Code (`--include-tools`) | `~/.claude/skills` | `.agents/skills/` |
-| Cursor (`--include-tools`) | `~/.cursor/skills` | `.agents/skills/` |
-| Codex (`--include-tools`) | `~/.codex/skills` | `.agents/skills/` |
-| Proyecto (`--project`) | `<proyecto>/.agents` | `.agents/` |
+| Global | `~/.agents/skills/` (`%USERPROFILE%\.agents\skills\`) | `<destino>/<skill>` → `.agents/skills/<skill>` |
+| Antigravity (`--include-tools`) | `~/.gemini/antigravity/skills/` | `<destino>/<skill>` → `.agents/skills/<skill>` |
+| Claude Code (`--include-tools`) | `~/.claude/skills/` | `<destino>/<skill>` → `.agents/skills/<skill>` |
+| Cursor (`--include-tools`) | `~/.cursor/skills/` | `<destino>/<skill>` → `.agents/skills/<skill>` |
+| Codex (`--include-tools`) | `~/.codex/skills/` | `<destino>/<skill>` → `.agents/skills/<skill>` |
+| Proyecto (`--project`) | `<proyecto>/.agents/skills/` | `<destino>/<skill>` → `.agents/skills/<skill>` |

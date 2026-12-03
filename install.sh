@@ -8,6 +8,7 @@ SOURCE_SKILLS="$SOURCE_AGENTS/skills"
 MODE="menu"
 PROJECT_PATH=""
 INCLUDE_TOOLS=0
+PRUNE=0
 FORCE=0
 DRY_RUN=0
 
@@ -18,20 +19,21 @@ Uso:
 
 Modos:
   (sin argumentos)     Abre el menu interactivo
-  --global             Enlaza ~/.agents -> .agents del repo
-  --project [RUTA]     Enlaza <RUTA>/.agents -> .agents del repo (usa PWD si se omite RUTA)
-  --status             Muestra el estado actual de los enlaces
-  --uninstall          Elimina los enlaces simbolicos que apuntan a este repositorio
+  --global             Enlaza cada skill propia en ~/.agents/skills/<skill>
+  --project [RUTA]     Enlaza cada skill propia en <RUTA>/.agents/skills/<skill> (usa PWD si se omite RUTA)
+  --status [RUTA]      Muestra el estado de tus skills y detecta skills externas preservadas
+  --uninstall [RUTA]   Elimina solo los symlinks que apuntan a skills de este repositorio
 
 Opciones:
-  --include-tools      Incluye enlaces de skills para herramientas (~/.gemini/antigravity, ~/.claude, ~/.cursor, ~/.codex)
-  --force              Respalda directorios existentes (.backup.FECHA) y reemplaza enlaces previos
+  --include-tools      Incluye enlaces por skill en ~/.gemini/antigravity/skills, ~/.claude/skills, ~/.cursor/skills, ~/.codex/skills
+  --prune              Elimina symlinks rotos en destino que apuntaban a skills borradas de este repo
+  --force              Respalda una skill real con el mismo nombre (.backup.FECHA) y reemplaza enlaces previos
   --dry-run            Muestra las acciones sin realizar cambios
   -h, --help           Muestra esta ayuda
 
 Ejemplos:
   ./install.sh --global
-  ./install.sh --global --include-tools --force
+  ./install.sh --global --include-tools --prune
   ./install.sh --project ~/proyectos/mi-app
   ./install.sh --status
   ./install.sh --uninstall --include-tools
@@ -63,7 +65,65 @@ resolve_link_target() {
   resolve_path "$raw"
 }
 
-create_symlink() {
+target_belongs_to_repo() {
+  local norm_target="$1"
+  local norm_skills norm_agents
+  norm_skills="$(resolve_path "$SOURCE_SKILLS")"
+  norm_agents="$(resolve_path "$SOURCE_AGENTS")"
+  [[ "$norm_target" == "$norm_skills" || "$norm_target" == "$norm_agents" || "$norm_target" == "$norm_skills/"* ]]
+}
+
+list_repo_skills() {
+  local item
+  shopt -s nullglob
+  for item in "$SOURCE_SKILLS"/*; do
+    [[ -d "$item" ]] || continue
+    local base
+    base="$(basename "$item")"
+    [[ "$base" == .* ]] && continue
+    printf '%s\n' "$item"
+  done
+  shopt -u nullglob
+}
+
+ensure_real_directory() {
+  local dir_path="$1"
+  local norm_skills
+  norm_skills="$(resolve_path "$SOURCE_SKILLS")"
+
+  if [[ -d "$dir_path" && ! -L "$dir_path" ]]; then
+    local resolved_dir
+    resolved_dir="$(resolve_path "$dir_path")"
+    if [[ "$resolved_dir" == "$norm_skills" ]]; then
+      echo "[ERROR] El directorio destino coincide con el origen del repositorio: $dir_path"
+      return 1
+    fi
+    return 0
+  fi
+
+  if [[ -L "$dir_path" ]]; then
+    local t
+    t="$(resolve_link_target "$dir_path")"
+    echo "[WARN] $dir_path es un enlace completo (-> $t), no un directorio real."
+    echo "       Para respetar skills de otros origenes, debe ser una carpeta real."
+    return 1
+  fi
+
+  if [[ -e "$dir_path" ]]; then
+    echo "[ERROR] Existe un archivo (no directorio) en $dir_path"
+    return 1
+  fi
+
+  if [[ "$DRY_RUN" -eq 1 ]]; then
+    echo "[DRY-RUN] Crearia carpeta destino: $dir_path"
+    return 0
+  fi
+
+  mkdir -p "$dir_path"
+  return 0
+}
+
+create_skill_symlink() {
   local link_path="$1"
   local target_path="$2"
 
@@ -81,12 +141,12 @@ create_symlink() {
   fi
 
   if [[ "$norm_link" == "$resolved_target" ]]; then
-    echo "[ERROR] No se puede enlazar una ruta sobre si misma: $link_path"
+    echo "[ERROR] No se puede enlazar una skill sobre si misma: $link_path"
     return 1
   fi
 
   if [[ ! -d "$resolved_target" ]]; then
-    echo "[ERROR] No existe el directorio origen: $target_path"
+    echo "[ERROR] No existe la skill origen: $target_path"
     return 1
   fi
 
@@ -94,7 +154,7 @@ create_symlink() {
     local current_target
     current_target="$(resolve_link_target "$link_path")"
     if [[ "$current_target" == "$resolved_target" ]]; then
-      echo "[OK] Ya enlazado: $link_path -> $resolved_target"
+      echo "[OK] Ya enlazada: $link_path -> $resolved_target"
       return 0
     fi
     if [[ "$FORCE" -ne 1 ]]; then
@@ -108,14 +168,14 @@ create_symlink() {
     fi
   elif [[ -e "$link_path" ]]; then
     if [[ "$FORCE" -ne 1 ]]; then
-      echo "[WARN] Ya existe un directorio o archivo real en $link_path. Usa --force para respaldarlo y crear el symlink."
+      echo "[WARN] Ya existe una carpeta real con el mismo nombre en $link_path. Se respeta; usa --force para respaldarla y enlazar."
       return 1
     fi
     local stamp backup_path
     stamp="$(date +%Y%m%d-%H%M%S)"
     backup_path="${link_path}.backup.${stamp}"
     if [[ "$DRY_RUN" -eq 1 ]]; then
-      echo "[DRY-RUN] Respaldaria $link_path -> $backup_path"
+      echo "[DRY-RUN] Respaldaria existente $link_path -> $backup_path"
     else
       mv "$link_path" "$backup_path"
       echo "[BACKUP] Movido existente a: $backup_path"
@@ -123,25 +183,104 @@ create_symlink() {
   fi
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[DRY-RUN] Crearia symlink: $link_path -> $resolved_target"
+    echo "[DRY-RUN] Enlazaria skill: $link_path -> $resolved_target"
     return 0
   fi
 
-  mkdir -p "$link_parent"
   ln -s "$resolved_target" "$link_path"
   echo "[OK] Symlink creado: $link_path -> $resolved_target"
 }
 
-run_global() {
+prune_in_directory() {
+  local dest_dir="$1"
+  [[ -d "$dest_dir" && ! -L "$dest_dir" ]] || return 0
+
+  local item
+  shopt -s nullglob
+  for item in "$dest_dir"/*; do
+    [[ -L "$item" ]] || continue
+    local t
+    t="$(resolve_link_target "$item")"
+    if target_belongs_to_repo "$t" && [[ ! -d "$t" ]]; then
+      if [[ "$DRY_RUN" -eq 1 ]]; then
+        echo "[DRY-RUN] Eliminaria symlink huerfano: $item"
+      else
+        rm "$item"
+        echo "[PRUNE] Symlink huerfano eliminado: $item"
+      fi
+    fi
+  done
+  shopt -u nullglob
+}
+
+sync_target_directories() {
   local ok=0
-  create_symlink "$HOME/.agents" "$SOURCE_AGENTS" || ok=1
-  if [[ "$INCLUDE_TOOLS" -eq 1 ]]; then
-    create_symlink "$HOME/.gemini/antigravity/skills" "$SOURCE_SKILLS" || ok=1
-    create_symlink "$HOME/.claude/skills" "$SOURCE_SKILLS" || ok=1
-    create_symlink "$HOME/.cursor/skills" "$SOURCE_SKILLS" || ok=1
-    create_symlink "$HOME/.codex/skills" "$SOURCE_SKILLS" || ok=1
+  local skills=()
+  while IFS= read -r s; do
+    [[ -n "$s" ]] && skills+=("$s")
+  done < <(list_repo_skills)
+
+  if [[ ${#skills[@]} -eq 0 ]]; then
+    echo "[INFO] No hay carpetas de skills propias en $SOURCE_SKILLS todavia."
+    echo "       Crea carpetas como .agents/skills/mi-skill/SKILL.md y vuelve a ejecutar."
   fi
+
+  local entry label dest_dir
+  for entry in "$@"; do
+    label="${entry%%|*}"
+    dest_dir="${entry#*|}"
+    echo ""
+    echo "--- $label: $dest_dir ---"
+
+    if ! ensure_real_directory "$dest_dir"; then
+      ok=1
+      continue
+    fi
+
+    if [[ "$PRUNE" -eq 1 ]]; then
+      prune_in_directory "$dest_dir"
+    fi
+
+    local skill skill_name
+    for skill in "${skills[@]+"${skills[@]}"}"; do
+      skill_name="$(basename "$skill")"
+      create_skill_symlink "$dest_dir/$skill_name" "$skill" || ok=1
+    done
+  done
+
   return "$ok"
+}
+
+collect_targets() {
+  local scope="$1"
+  local proj="${2:-}"
+  local with_tools="$3"
+
+  if [[ "$scope" == "global" ]]; then
+    printf '%s\n' "Global .agents/skills|$HOME/.agents/skills"
+    if [[ "$with_tools" -eq 1 ]]; then
+      printf '%s\n' "Antigravity skills|$HOME/.gemini/antigravity/skills"
+      printf '%s\n' "Claude Code skills|$HOME/.claude/skills"
+      printf '%s\n' "Cursor skills|$HOME/.cursor/skills"
+      printf '%s\n' "Codex skills|$HOME/.codex/skills"
+    fi
+  else
+    proj="$(resolve_path "$proj")"
+    printf '%s\n' "Proyecto .agents/skills|$proj/.agents/skills"
+    if [[ "$with_tools" -eq 1 ]]; then
+      printf '%s\n' "Proyecto Claude skills|$proj/.claude/skills"
+      printf '%s\n' "Proyecto Cursor skills|$proj/.cursor/skills"
+      printf '%s\n' "Proyecto Codex skills|$proj/.codex/skills"
+    fi
+  fi
+}
+
+run_global() {
+  local targets=()
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && targets+=("$line")
+  done < <(collect_targets "global" "" "$INCLUDE_TOOLS")
+  sync_target_directories "${targets[@]}"
 }
 
 run_project() {
@@ -153,121 +292,168 @@ run_project() {
     echo "[ERROR] El directorio del proyecto no existe: $proj"
     return 1
   fi
-  proj="$(resolve_path "$proj")"
-
-  local ok=0
-  create_symlink "$proj/.agents" "$SOURCE_AGENTS" || ok=1
-  if [[ "$INCLUDE_TOOLS" -eq 1 ]]; then
-    create_symlink "$proj/.claude/skills" "$SOURCE_SKILLS" || ok=1
-    create_symlink "$proj/.cursor/skills" "$SOURCE_SKILLS" || ok=1
-    create_symlink "$proj/.codex/skills" "$SOURCE_SKILLS" || ok=1
-  fi
-  return "$ok"
-}
-
-print_link_status() {
-  local link_path="$1"
-  local expected="$2"
-  local label="$3"
-  local resolved_expected
-  resolved_expected="$(resolve_path "$expected")"
-
-  if [[ -L "$link_path" ]]; then
-    local current
-    current="$(resolve_link_target "$link_path")"
-    if [[ "$current" == "$resolved_expected" ]]; then
-      echo "  [ENLAZADO]    $link_path -> $resolved_expected ($label)"
-    else
-      echo "  [OTRO DEST]   $link_path -> $current ($label)"
-    fi
-  elif [[ -e "$link_path" ]]; then
-    echo "  [DIR REAL]    $link_path (no es enlace simbolico) ($label)"
-  else
-    echo "  [NO EXISTE]   $link_path ($label)"
-  fi
+  local targets=()
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && targets+=("$line")
+  done < <(collect_targets "project" "$proj" "$INCLUDE_TOOLS")
+  sync_target_directories "${targets[@]}"
 }
 
 run_status() {
   local proj="${1:-}"
-  echo ""
-  echo "=== Estado de enlaces hacia $SOURCE_AGENTS ==="
-  if [[ -z "$proj" ]]; then
-    print_link_status "$HOME/.agents" "$SOURCE_AGENTS" "Global .agents"
-    print_link_status "$HOME/.gemini/antigravity/skills" "$SOURCE_SKILLS" "Antigravity skills"
-    print_link_status "$HOME/.claude/skills" "$SOURCE_SKILLS" "Claude Code skills"
-    print_link_status "$HOME/.cursor/skills" "$SOURCE_SKILLS" "Cursor skills"
-    print_link_status "$HOME/.codex/skills" "$SOURCE_SKILLS" "Codex skills"
-  else
-    proj="$(resolve_path "$proj")"
-    print_link_status "$proj/.agents" "$SOURCE_AGENTS" "Proyecto .agents"
-    print_link_status "$proj/.claude/skills" "$SOURCE_SKILLS" "Proyecto Claude skills"
-    print_link_status "$proj/.cursor/skills" "$SOURCE_SKILLS" "Proyecto Cursor skills"
-    print_link_status "$proj/.codex/skills" "$SOURCE_SKILLS" "Proyecto Codex skills"
-  fi
-  echo ""
-}
-
-remove_if_ours() {
-  local link_path="$1"
-  local norm_agents norm_skills
-  norm_agents="$(resolve_path "$SOURCE_AGENTS")"
-  norm_skills="$(resolve_path "$SOURCE_SKILLS")"
-
-  if [[ ! -e "$link_path" && ! -L "$link_path" ]]; then
-    return 0
-  fi
-  if [[ ! -L "$link_path" ]]; then
-    echo "[OMITIDO] $link_path es un directorio real, no se elimina."
-    return 0
-  fi
-  local current
-  current="$(resolve_link_target "$link_path")"
-  if [[ "$current" == "$norm_agents" || "$current" == "$norm_skills" ]]; then
-    if [[ "$DRY_RUN" -eq 1 ]]; then
-      echo "[DRY-RUN] Eliminaria enlace: $link_path"
-    else
-      rm "$link_path"
-      echo "[ELIMINADO] Enlace removido: $link_path"
+  local scope="global"
+  if [[ -n "$proj" ]]; then
+    if [[ ! -d "$proj" ]]; then
+      echo "[ERROR] El directorio del proyecto no existe: $proj"
+      return 1
     fi
-  else
-    echo "[OMITIDO] $link_path apunta a otro destino ($current)."
+    scope="project"
   fi
+
+  local skills=()
+  while IFS= read -r s; do
+    [[ -n "$s" ]] && skills+=("$s")
+  done < <(list_repo_skills)
+
+  local targets=()
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && targets+=("$line")
+  done < <(collect_targets "$scope" "$proj" 1)
+
+  echo ""
+  echo "=== Estado de enlaces por skill hacia $SOURCE_SKILLS ==="
+  echo "Skills propias en el repo: ${#skills[@]}"
+
+  local entry label dest_dir
+  for entry in "${targets[@]}"; do
+    label="${entry%%|*}"
+    dest_dir="${entry#*|}"
+    echo ""
+    echo "[$label] $dest_dir"
+
+    if [[ -L "$dest_dir" ]]; then
+      echo "  [WARN] La carpeta completa es un enlace (-> $(resolve_link_target "$dest_dir")), no una carpeta combinada."
+      continue
+    fi
+    if [[ ! -d "$dest_dir" ]]; then
+      echo "  [NO EXISTE] Carpeta aun no creada."
+      continue
+    fi
+
+    local external_count=0
+    local item
+    shopt -s nullglob
+    for item in "$dest_dir"/*; do
+      local is_ours=0
+      if [[ -L "$item" ]]; then
+        local t
+        t="$(resolve_link_target "$item")"
+        if target_belongs_to_repo "$t"; then
+          is_ours=1
+        fi
+      fi
+      [[ "$is_ours" -eq 0 ]] && external_count=$((external_count + 1))
+    done
+    shopt -u nullglob
+    echo "  Skills de otros origenes preservadas: $external_count"
+
+    local skill skill_name link_path resolved_expected
+    for skill in "${skills[@]+"${skills[@]}"}"; do
+      skill_name="$(basename "$skill")"
+      link_path="$dest_dir/$skill_name"
+      resolved_expected="$(resolve_path "$skill")"
+      if [[ -L "$link_path" ]]; then
+        local current
+        current="$(resolve_link_target "$link_path")"
+        if [[ "$current" == "$resolved_expected" ]]; then
+          echo "  [ENLAZADA]  $skill_name"
+        else
+          echo "  [OTRO DEST] $skill_name -> $current"
+        fi
+      elif [[ -e "$link_path" ]]; then
+        echo "  [DIR REAL]  $skill_name (skill local existente, no sobreescrita)"
+      else
+        echo "  [FALTA]     $skill_name"
+      fi
+    done
+  done
+  echo ""
 }
 
 run_uninstall() {
   local proj="${1:-}"
-  if [[ -z "$proj" ]]; then
-    remove_if_ours "$HOME/.agents"
-    if [[ "$INCLUDE_TOOLS" -eq 1 ]]; then
-      remove_if_ours "$HOME/.gemini/antigravity/skills"
-      remove_if_ours "$HOME/.claude/skills"
-      remove_if_ours "$HOME/.cursor/skills"
-      remove_if_ours "$HOME/.codex/skills"
+  local scope="global"
+  local with_tools="$INCLUDE_TOOLS"
+  if [[ -n "$proj" ]]; then
+    if [[ ! -d "$proj" ]]; then
+      echo "[ERROR] El directorio del proyecto no existe: $proj"
+      return 1
     fi
+    scope="project"
   else
-    proj="$(resolve_path "$proj")"
-    remove_if_ours "$proj/.agents"
-    if [[ "$INCLUDE_TOOLS" -eq 1 ]]; then
-      remove_if_ours "$proj/.claude/skills"
-      remove_if_ours "$proj/.cursor/skills"
-      remove_if_ours "$proj/.codex/skills"
-    fi
+    with_tools=1
   fi
+
+  local targets=()
+  while IFS= read -r line; do
+    [[ -n "$line" ]] && targets+=("$line")
+  done < <(collect_targets "$scope" "$proj" "$with_tools")
+
+  local entry dest_dir
+  for entry in "${targets[@]}"; do
+    dest_dir="${entry#*|}"
+    if [[ -L "$dest_dir" ]]; then
+      local t
+      t="$(resolve_link_target "$dest_dir")"
+      if target_belongs_to_repo "$t"; then
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+          echo "[DRY-RUN] Eliminaria enlace completo: $dest_dir"
+        else
+          rm "$dest_dir"
+          echo "[ELIMINADO] Enlace completo removido: $dest_dir"
+        fi
+      fi
+      continue
+    fi
+    [[ -d "$dest_dir" ]] || continue
+
+    local item
+    shopt -s nullglob
+    for item in "$dest_dir"/*; do
+      [[ -L "$item" ]] || continue
+      local current
+      current="$(resolve_link_target "$item")"
+      if target_belongs_to_repo "$current"; then
+        if [[ "$DRY_RUN" -eq 1 ]]; then
+          echo "[DRY-RUN] Eliminaria enlace de skill: $item"
+        else
+          rm "$item"
+          echo "[ELIMINADO] Enlace de skill removido: $item"
+        fi
+      fi
+    done
+    shopt -u nullglob
+  done
 }
 
 run_menu() {
   while true; do
+    local skills=()
+    while IFS= read -r s; do
+      [[ -n "$s" ]] && skills+=("$s")
+    done < <(list_repo_skills)
+
     echo ""
-    echo "============================================="
-    echo "  agent-skills | Gestor de enlaces (.agents) "
-    echo "============================================="
-    echo "Origen del repo: $SOURCE_AGENTS"
+    echo "=========================================================="
+    echo "  agent-skills | Enlaces por skill hacia ./.agents/skills "
+    echo "=========================================================="
+    echo "Origen: $SOURCE_SKILLS (${#skills[@]} skill(s) propia(s))"
     echo ""
-    echo "  1) Enlace global (~/.agents -> repo)"
-    echo "  2) Enlace global + herramientas (Antigravity, Claude, Cursor, Codex)"
-    echo "  3) Enlace en un proyecto (<proyecto>/.agents -> repo)"
-    echo "  4) Ver estado de enlaces"
-    echo "  5) Desinstalar enlaces globales"
+    echo "  1) Enlazar mis skills globalmente (~/.agents/skills)"
+    echo "  2) Enlazar global + herramientas (Antigravity, Claude, Cursor, Codex)"
+    echo "  3) Enlazar mis skills en un proyecto (<proyecto>/.agents/skills)"
+    echo "  4) Ver estado de enlaces y skills externas"
+    echo "  5) Desinstalar solo mis enlaces globales"
     echo "  0) Salir"
     echo ""
     read -r -p "Elige una opcion: " choice
@@ -286,7 +472,7 @@ run_menu() {
           echo "[ERROR] Ruta invalida o inexistente: $proj"
           continue
         fi
-        read -r -p "¿Enlazar tambien .claude/.cursor/.codex dentro del proyecto? (s/N): " ask_tools
+        read -r -p "¿Enlazar tambien en .claude/.cursor/.codex del proyecto? (s/N): " ask_tools
         if [[ "$ask_tools" =~ ^[sSyY] ]]; then
           INCLUDE_TOOLS=1
         else
@@ -295,7 +481,7 @@ run_menu() {
         run_project "$proj" || true
         ;;
       4)
-        read -r -p "Ruta de proyecto a revisar (Enter para omitir): " proj
+        read -r -p "Ruta de proyecto a revisar (Enter para revisar global): " proj
         run_status "$proj"
         ;;
       5)
@@ -345,6 +531,10 @@ while [[ $# -gt 0 ]]; do
       INCLUDE_TOOLS=1
       shift
       ;;
+    --prune)
+      PRUNE=1
+      shift
+      ;;
     --force)
       FORCE=1
       shift
@@ -365,8 +555,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ ! -d "$SOURCE_AGENTS" ]]; then
-  echo "[ERROR] No se encontro $SOURCE_AGENTS"
+if [[ ! -d "$SOURCE_SKILLS" ]]; then
+  echo "[ERROR] No se encontro $SOURCE_SKILLS"
   exit 1
 fi
 
