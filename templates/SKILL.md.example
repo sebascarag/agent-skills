@@ -1,18 +1,18 @@
 ---
 name: example-skill
-description: Describe brevemente qué hace esta skill y cuándo debe activarla el agente.
+description: Briefly describe what this skill does and when the agent should activate it.
 ---
 
-# Nombre de la Skill
+# Skill Name
 
-Instrucciones detalladas para el agente cuando esta skill sea activada.
+Detailed instructions for the agent when this skill is activated.
 
-## Cuándo usarla
+## When to Use
 
-- Caso de uso 1
-- Caso de uso 2
+- Use case 1
+- Use case 2
 
-## Pasos
+## Steps
 
-1. Primer paso...
-2. Segundo paso...
+1. First step...
+2. Second step...

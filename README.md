@@ -1,32 +1,32 @@
 # agent-skills
 
-Repositorio personal de skills para agentes de IA, con instaladores para **Windows** y **macOS/Linux** que crean enlaces simbólicos **por cada skill** dentro de `.\.agents\skills` (`.agents/skills/`), respetando por completo las skills existentes de otros orígenes.
+Personal repository for AI agent skills, with installers for **Windows** and **macOS/Linux** that create **per-skill symbolic links** inside `.\.agents\skills` (`.agents/skills/`), fully preserving existing skills from other sources.
 
-## Cómo funciona (convivencia con otras skills)
+## How It Works (Coexistence with Other Skills)
 
-En lugar de reemplazar toda la carpeta `.agents` o `.agents/skills`, los instaladores:
+Instead of replacing the entire `.agents` or `.agents/skills` folder, the installers:
 
-1. Mantienen `.agents/skills/` del destino como una **carpeta real**.
-2. Enlazan individualmente cada carpeta propia ubicada en `<repo>/skills/<mi-skill>/` dentro del destino (`<destino>/.agents/skills/<mi-skill>`).
-3. Dejan intactas todas las demás skills instaladas desde otros orígenes (marketplaces, plugins, `npx skills`, skills locales de un proyecto, etc.).
-4. Al desinstalar (`uninstall`), solo eliminan los enlaces que apuntan a este repositorio.
+1. Keep the target `.agents/skills/` as a **real directory**.
+2. Individually symlink each skill folder stored under `<repo>/skills/<my-skill>/` into `<target>/.agents/skills/<my-skill>`.
+3. Leave all other skills from external sources (marketplaces, plugins, `npx skills`, project-local skills, etc.) untouched.
+4. Remove **only** symlinks pointing to this repository when running `uninstall`.
 
 ```text
-destino/.agents/skills/
-├── skill-de-otro-origen/          # Carpeta o symlink externo (intacto)
-├── mi-skill-1 -> <repo>/skills/mi-skill-1
-└── mi-skill-2 -> <repo>/skills/mi-skill-2
+target/.agents/skills/
+├── skill-from-other-source/       # External folder or symlink (untouched)
+├── my-skill-1 -> <repo>/skills/my-skill-1
+└── my-skill-2 -> <repo>/skills/my-skill-2
 ```
 
-## Estructura del repositorio
+## Repository Structure
 
 ```text
 agent-skills/
-├── skills/                   # Aquí guardas únicamente tus skills propias
+├── skills/                   # Store only your own skills here
 ├── templates/
-│   └── SKILL.md.example      # Plantilla base para crear nuevas skills
-├── install.ps1               # Script ejecutable PowerShell para Windows
-├── install.sh                # Script Bash ejecutable para macOS / Linux
+│   └── SKILL.md.example      # Starter template for creating new skills
+├── install.ps1               # PowerShell installer for Windows
+├── install.sh                # Executable Bash installer for macOS / Linux
 ├── .gitattributes
 ├── .gitignore
 └── README.md
@@ -34,158 +34,158 @@ agent-skills/
 
 ---
 
-## Cómo agregar una nueva skill
+## Adding a New Skill
 
-1. Crea una carpeta dentro de `skills/`, por ejemplo `skills/mi-skill/`.
-2. Copia `templates/SKILL.md.example` dentro de esa carpeta y renómbralo a `SKILL.md`.
-3. Edita el frontmatter YAML (`name`, `description`) y las instrucciones de la skill.
-4. Vuelve a ejecutar el instalador para enlazar la nueva skill (con `-Prune` / `--prune` si también eliminaste alguna skill del repo).
+1. Create a folder under `skills/`, for example `skills/my-skill/`.
+2. Copy `templates/SKILL.md.example` into that folder and rename it to `SKILL.md`.
+3. Edit the YAML frontmatter (`name`, `description`) and skill instructions.
+4. Re-run the installer to link the new skill (add `-Prune` / `--prune` if you also removed skills from the repo).
 
 ---
 
-## Uso en Windows (PowerShell)
+## Usage on Windows (PowerShell)
 
-Ejecuta `install.ps1` desde PowerShell:
+Run `install.ps1` from PowerShell:
 
-### Menú interactivo
+### Interactive Menu
 
 ```powershell
 .\install.ps1
 ```
 
-### Comandos directos
+### Direct Commands
 
 ```powershell
-# Enlazar cada skill propia en %USERPROFILE%\.agents\skills\<skill>
+# Link each skill into %USERPROFILE%\.agents\skills\<skill>
 .\install.ps1 -Mode global
 
-# Enlazar en global + solo herramientas ya detectadas en tu equipo
+# Link globally + only tools already detected on your machine
 .\install.ps1 -Mode global -IncludeTools
 
-# Enlazar en global + herramientas específicas (crea su carpeta si no existe)
+# Link globally + specific tools (creates their folders if missing)
 .\install.ps1 -Mode global -Tools antigravity,claude
 
-# Enlazar en un proyecto específico: <proyecto>\.agents\skills\<skill>
-.\install.ps1 -Mode project -ProjectPath "C:\Ruta\A\Tu\Proyecto"
+# Link into a specific project: <project>\.agents\skills\<skill>
+.\install.ps1 -Mode project -ProjectPath "C:\Path\To\Your\Project"
 
-# Enlazar en un proyecto + herramientas específicas
-.\install.ps1 -Mode project -ProjectPath "C:\Ruta\A\Tu\Proyecto" -Tools claude,cursor
+# Link into a project + specific tools
+.\install.ps1 -Mode project -ProjectPath "C:\Path\To\Your\Project" -Tools claude,cursor
 
-# Ver estado de tus skills y cuántas skills externas conviven
+# Check link status and count preserved external skills
 .\install.ps1 -Mode status
 
-# Limpiar enlaces huérfanos si eliminaste una skill del repo
+# Remove broken links left behind after deleting a skill from the repo
 .\install.ps1 -Mode global -IncludeTools -Prune
 
-# Simular sin modificar archivos
+# Preview changes without modifying anything
 .\install.ps1 -Mode global -IncludeTools -DryRun
 
-# Desinstalar únicamente los enlaces que apuntan a este repo
+# Uninstall only links pointing to this repository
 .\install.ps1 -Mode uninstall -IncludeTools
 ```
 
-> **Si PowerShell bloquea la ejecución de scripts:**
-> Puedes ejecutarlo directamente con:
+> **If PowerShell blocks script execution:**
+> Run it directly with bypass:
 > ```powershell
 > powershell -ExecutionPolicy Bypass -File .\install.ps1
 > ```
-> O habilitar scripts locales para tu usuario una sola vez:
+> Or allow local scripts for your user once:
 > ```powershell
 > Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 > ```
 
-> **Notas sobre enlaces en Windows:**
-> - Los `SymbolicLink` nativos requieren **Modo para programadores** activo (`Configuración > Sistema > Para programadores`) o una terminal como **Administrador**.
-> - Con el modo por defecto (`-LinkType auto`), si no hay permisos para `SymbolicLink`, se crea un **Directory Junction (`/J`)** sin necesidad de administrador.
-> - Si ya existe una carpeta real con el mismo nombre de una de tus skills, el script **la respeta y no la borra**; usa `-Force` solo si deseas moverla primero a `<skill>.backup.<fecha>`.
+> **Notes on Links in Windows:**
+> - Native `SymbolicLink` creation requires **Developer Mode** enabled (`Settings > System > For developers`) or an **Administrator** terminal.
+> - With the default `-LinkType auto`, if `SymbolicLink` lacks privileges, the script automatically falls back to a **Directory Junction (`/J`)** without requiring Administrator rights.
+> - If a real folder with the same name as one of your skills already exists, the script **preserves it and does not delete it**; pass `-Force` only if you want to move it to `<skill>.backup.<timestamp>` first.
 
 ---
 
-## Uso en macOS / Linux
+## Usage on macOS / Linux
 
 ```bash
-chmod +x ./install.sh   # Solo si fuera necesario
-./install.sh            # Menú interactivo
+chmod +x ./install.sh   # Only if needed
+./install.sh            # Interactive menu
 ```
 
-### Comandos directos
+### Direct Commands
 
 ```bash
-# Enlazar cada skill propia en ~/.agents/skills/<skill>
+# Link each skill into ~/.agents/skills/<skill>
 ./install.sh --global
 
-# Enlazar en global + solo herramientas ya detectadas en tu equipo
+# Link globally + only tools already detected on your machine
 ./install.sh --global --include-tools
 
-# Enlazar en global + herramientas específicas (crea su carpeta si no existe)
+# Link globally + specific tools (creates their folders if missing)
 ./install.sh --global --tools antigravity,claude
 
-# Enlazar en un proyecto específico: <proyecto>/.agents/skills/<skill>
-./install.sh --project ~/proyectos/mi-app
+# Link into a specific project: <project>/.agents/skills/<skill>
+./install.sh --project ~/projects/my-app
 
-# Enlazar en un proyecto + herramientas específicas
-./install.sh --project ~/proyectos/mi-app --tools claude,cursor
+# Link into a project + specific tools
+./install.sh --project ~/projects/my-app --tools claude,cursor
 
-# Ver estado de tus skills y cuántas skills externas conviven
+# Check link status and count preserved external skills
 ./install.sh --status
 
-# Limpiar symlinks huérfanos de skills eliminadas del repo
+# Remove broken symlinks left behind after deleting a skill from the repo
 ./install.sh --global --include-tools --prune
 
-# Simular sin modificar archivos
+# Preview changes without modifying anything
 ./install.sh --global --include-tools --dry-run
 
-# Desinstalar únicamente los symlinks que apuntan a este repo
+# Uninstall only symlinks pointing to this repository
 ./install.sh --uninstall --include-tools
 ```
 
-> **Nota de seguridad:** Si en el destino ya existe una skill real con el mismo nombre que una de tus skills, `./install.sh` la respeta y la omite. Usa `--force` únicamente si quieres respaldarla como `<skill>.backup.<fecha>` antes de crear el symlink.
+> **Safety Note:** If a real directory with the same name as one of your skills already exists at the target, `./install.sh` preserves and skips it. Pass `--force` only if you want to back it up to `<skill>.backup.<timestamp>` before creating the symlink.
 
 ---
 
-## Enlazar una sola skill manualmente
+## Linking a Single Skill Manually
 
-Si en lugar de enlazar todas las skills del repositorio solo quieres enlazar una skill específica, puedes crear su enlace directamente sin afectar el resto de skills existentes en `.agents/skills`:
+If you only want to link one specific skill instead of all skills in the repository, you can create its link directly without affecting any other skills in `.agents/skills`:
 
 ### Windows (PowerShell)
 
 ```powershell
-# Asegúrate de que la carpeta destino exista
+# Make sure the target directory exists
 New-Item -ItemType Directory -Path "$HOME\.agents\skills" -Force | Out-Null
 
-# Enlace global (usa -ItemType Junction si no tienes Modo para programadores o permisos de Admin)
+# Global link (use -ItemType Junction if you don't have Developer Mode or Admin rights)
 New-Item -ItemType SymbolicLink `
-  -Path "$HOME\.agents\skills\<nombre-skill>" `
-  -Target "<ruta-repo>\skills\<nombre-skill>"
+  -Path "$HOME\.agents\skills\<skill-name>" `
+  -Target "<repo-path>\skills\<skill-name>"
 
-# Enlace para un proyecto específico
-New-Item -ItemType Directory -Path "<ruta-proyecto>\.agents\skills" -Force | Out-Null
+# Project-specific link
+New-Item -ItemType Directory -Path "<project-path>\.agents\skills" -Force | Out-Null
 New-Item -ItemType SymbolicLink `
-  -Path "<ruta-proyecto>\.agents\skills\<nombre-skill>" `
-  -Target "<ruta-repo>\skills\<nombre-skill>"
+  -Path "<project-path>\.agents\skills\<skill-name>" `
+  -Target "<repo-path>\skills\<skill-name>"
 ```
 
 ### macOS / Linux
 
 ```bash
-# Enlace global
+# Global link
 mkdir -p ~/.agents/skills
-ln -s "<ruta-repo>/skills/<nombre-skill>" ~/.agents/skills/<nombre-skill>
+ln -s "<repo-path>/skills/<skill-name>" ~/.agents/skills/<skill-name>
 
-# Enlace para un proyecto específico
-mkdir -p "<ruta-proyecto>/.agents/skills"
-ln -s "<ruta-repo>/skills/<nombre-skill>" "<ruta-proyecto>/.agents/skills/<nombre-skill>"
+# Project-specific link
+mkdir -p "<project-path>/.agents/skills"
+ln -s "<repo-path>/skills/<skill-name>" "<project-path>/.agents/skills/<skill-name>"
 ```
 
 ---
 
-## Rutas soportadas
+## Supported Paths
 
-| Alcance | Carpeta destino (real) | Enlaces creados por cada skill |
+| Scope | Target Folder (real directory) | Links Created Per Skill |
 | --- | --- | --- |
-| Global | `~/.agents/skills/` (`%USERPROFILE%\.agents\skills\`) | `<destino>/<skill>` → `skills/<skill>` |
-| Antigravity (`--include-tools`) | `~/.gemini/antigravity/skills/` | `<destino>/<skill>` → `skills/<skill>` |
-| Claude Code (`--include-tools`) | `~/.claude/skills/` | `<destino>/<skill>` → `skills/<skill>` |
-| Cursor (`--include-tools`) | `~/.cursor/skills/` | `<destino>/<skill>` → `skills/<skill>` |
-| Codex (`--include-tools`) | `~/.codex/skills/` | `<destino>/<skill>` → `skills/<skill>` |
-| Proyecto (`--project`) | `<proyecto>/.agents/skills/` | `<destino>/<skill>` → `skills/<skill>` |
+| Global | `~/.agents/skills/` (`%USERPROFILE%\.agents\skills\`) | `<target>/<skill>` -> `skills/<skill>` |
+| Antigravity (`--include-tools` / `--tools antigravity`) | `~/.gemini/antigravity/skills/` | `<target>/<skill>` -> `skills/<skill>` |
+| Claude Code (`--include-tools` / `--tools claude`) | `~/.claude/skills/` | `<target>/<skill>` -> `skills/<skill>` |
+| Cursor (`--include-tools` / `--tools cursor`) | `~/.cursor/skills/` | `<target>/<skill>` -> `skills/<skill>` |
+| Codex (`--include-tools` / `--tools codex`) | `~/.codex/skills/` | `<target>/<skill>` -> `skills/<skill>` |
+| Project (`--project`) | `<project>/.agents/skills/` | `<target>/<skill>` -> `skills/<skill>` |
