@@ -59,11 +59,17 @@ Ejecuta `install.ps1` desde PowerShell:
 # Enlazar cada skill propia en %USERPROFILE%\.agents\skills\<skill>
 .\install.ps1 -Mode global
 
-# Enlazar en global + herramientas (Antigravity, Claude Code, Cursor, Codex)
+# Enlazar en global + solo herramientas ya detectadas en tu equipo
 .\install.ps1 -Mode global -IncludeTools
+
+# Enlazar en global + herramientas específicas (crea su carpeta si no existe)
+.\install.ps1 -Mode global -Tools antigravity,claude
 
 # Enlazar en un proyecto específico: <proyecto>\.agents\skills\<skill>
 .\install.ps1 -Mode project -ProjectPath "C:\Ruta\A\Tu\Proyecto"
+
+# Enlazar en un proyecto + herramientas específicas
+.\install.ps1 -Mode project -ProjectPath "C:\Ruta\A\Tu\Proyecto" -Tools claude,cursor
 
 # Ver estado de tus skills y cuántas skills externas conviven
 .\install.ps1 -Mode status
@@ -108,11 +114,17 @@ chmod +x ./install.sh   # Solo si fuera necesario
 # Enlazar cada skill propia en ~/.agents/skills/<skill>
 ./install.sh --global
 
-# Enlazar en global + herramientas (Antigravity, Claude Code, Cursor, Codex)
+# Enlazar en global + solo herramientas ya detectadas en tu equipo
 ./install.sh --global --include-tools
+
+# Enlazar en global + herramientas específicas (crea su carpeta si no existe)
+./install.sh --global --tools antigravity,claude
 
 # Enlazar en un proyecto específico: <proyecto>/.agents/skills/<skill>
 ./install.sh --project ~/proyectos/mi-app
+
+# Enlazar en un proyecto + herramientas específicas
+./install.sh --project ~/proyectos/mi-app --tools claude,cursor
 
 # Ver estado de tus skills y cuántas skills externas conviven
 ./install.sh --status

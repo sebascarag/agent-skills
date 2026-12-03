@@ -31,6 +31,8 @@ param(
 
     [switch]$IncludeTools,
 
+    [string[]]$Tools = @(),
+
     [ValidateSet("auto", "symlink", "junction")]
     [string]$LinkType = "auto",
 
@@ -63,7 +65,8 @@ Modos (-Mode):
 
 Opciones:
   -ProjectPath <ruta>   Ruta del proyecto destino (para -Mode project/status/uninstall)
-  -IncludeTools         Incluye enlaces por skill en .gemini/antigravity, .claude, .cursor, .codex
+  -IncludeTools         Detecta herramientas existentes (.gemini/antigravity, .claude, .cursor, .codex) y enlaza en ellas
+  -Tools <lista>        Lista explicita de herramientas (antigravity, claude, cursor, codex o all); crea sus carpetas si faltan
   -LinkType <tipo>      auto (defecto: symlink con fallback a junction) | symlink | junction
   -Prune                Elimina enlaces rotos en destino que apuntaban a skills borradas de este repo
   -Force                Respalda una skill real con el mismo nombre (.backup.FECHA) y reemplaza enlaces previos
@@ -72,8 +75,9 @@ Opciones:
 
 Ejemplos:
   .\install.ps1 -Mode global
-  .\install.ps1 -Mode global -IncludeTools -Prune
-  .\install.ps1 -Mode project -ProjectPath "C:\mi-proyecto"
+  .\install.ps1 -Mode global -IncludeTools
+  .\install.ps1 -Mode global -Tools antigravity,claude
+  .\install.ps1 -Mode project -ProjectPath "C:\mi-proyecto" -Tools claude,cursor
   .\install.ps1 -Mode status
   .\install.ps1 -Mode uninstall -IncludeTools
 '@
@@ -266,33 +270,108 @@ function New-SkillLink {
     return $true
 }
 
+function Test-PathSafe {
+    param([string]$Path)
+    try {
+        return (Test-Path -LiteralPath $Path -ErrorAction Stop)
+    } catch {
+        return $false
+    }
+}
+
+function Resolve-RequestedTools {
+    param([string[]]$ToolArgs)
+
+    $valid = @("antigravity", "claude", "cursor", "codex")
+    $resolved = New-Object System.Collections.Generic.List[string]
+
+    foreach ($rawEntry in $ToolArgs) {
+        if ([string]::IsNullOrWhiteSpace($rawEntry)) { continue }
+        foreach ($token in ($rawEntry -split ',')) {
+            $name = $token.Trim().ToLowerInvariant()
+            if ([string]::IsNullOrWhiteSpace($name)) { continue }
+            if ($name -eq "all") {
+                foreach ($v in $valid) {
+                    if (-not $resolved.Contains($v)) { $resolved.Add($v) }
+                }
+                continue
+            }
+            if ($valid -notcontains $name) {
+                throw "Herramienta desconocida '$name'. Opciones validas: antigravity, claude, cursor, codex, all"
+            }
+            if (-not $resolved.Contains($name)) { $resolved.Add($name) }
+        }
+    }
+    return $resolved.ToArray()
+}
+
+function Get-ToolCatalog {
+    param(
+        [string]$Scope,
+        [string]$ResolvedProject = ""
+    )
+
+    if ($Scope -eq "global") {
+        return @(
+            @{ Id = "antigravity"; BaseDir = (Join-Path $HOME ".gemini\antigravity"); Dir = (Join-Path $HOME ".gemini\antigravity\skills"); Label = "Antigravity skills" },
+            @{ Id = "claude";      BaseDir = (Join-Path $HOME ".claude");             Dir = (Join-Path $HOME ".claude\skills");             Label = "Claude Code skills" },
+            @{ Id = "cursor";      BaseDir = (Join-Path $HOME ".cursor");             Dir = (Join-Path $HOME ".cursor\skills");             Label = "Cursor skills" },
+            @{ Id = "codex";       BaseDir = (Join-Path $HOME ".codex");              Dir = (Join-Path $HOME ".codex\skills");              Label = "Codex skills" }
+        )
+    }
+
+    return @(
+        @{ Id = "claude"; BaseDir = (Join-Path $ResolvedProject ".claude"); Dir = (Join-Path $ResolvedProject ".claude\skills"); Label = "Proyecto Claude skills" },
+        @{ Id = "cursor"; BaseDir = (Join-Path $ResolvedProject ".cursor"); Dir = (Join-Path $ResolvedProject ".cursor\skills"); Label = "Proyecto Cursor skills" },
+        @{ Id = "codex";  BaseDir = (Join-Path $ResolvedProject ".codex");  Dir = (Join-Path $ResolvedProject ".codex\skills");  Label = "Proyecto Codex skills" }
+    )
+}
+
 function Get-TargetSkillDirectories {
     param(
         [string]$Scope,
         [string]$BaseProjectPath,
-        [bool]$WithTools
+        [bool]$WithTools,
+        [string[]]$SelectedTools = @(),
+        [switch]$IncludeMissingForUninstall
     )
 
     $targets = @()
+    $resolvedProject = if ($Scope -eq "project") { [System.IO.Path]::GetFullPath($BaseProjectPath) } else { "" }
+
     if ($Scope -eq "global") {
-        $targets += @{ Dir = (Join-Path $HOME ".agents\skills"); Label = "Global .agents\skills" }
-        if ($WithTools) {
-            $targets += @(
-                @{ Dir = (Join-Path $HOME ".gemini\antigravity\skills"); Label = "Antigravity skills" },
-                @{ Dir = (Join-Path $HOME ".claude\skills"); Label = "Claude Code skills" },
-                @{ Dir = (Join-Path $HOME ".cursor\skills"); Label = "Cursor skills" },
-                @{ Dir = (Join-Path $HOME ".codex\skills"); Label = "Codex skills" }
-            )
-        }
+        $targets += @{ Id = "agents"; BaseDir = (Join-Path $HOME ".agents"); Dir = (Join-Path $HOME ".agents\skills"); Label = "Global .agents\skills" }
     } else {
-        $resolvedProject = [System.IO.Path]::GetFullPath($BaseProjectPath)
-        $targets += @{ Dir = (Join-Path $resolvedProject ".agents\skills"); Label = "Proyecto .agents\skills" }
-        if ($WithTools) {
-            $targets += @(
-                @{ Dir = (Join-Path $resolvedProject ".claude\skills"); Label = "Proyecto Claude skills" },
-                @{ Dir = (Join-Path $resolvedProject ".cursor\skills"); Label = "Proyecto Cursor skills" },
-                @{ Dir = (Join-Path $resolvedProject ".codex\skills"); Label = "Proyecto Codex skills" }
-            )
+        $targets += @{ Id = "agents"; BaseDir = (Join-Path $resolvedProject ".agents"); Dir = (Join-Path $resolvedProject ".agents\skills"); Label = "Proyecto .agents\skills" }
+    }
+
+    $catalog = @(Get-ToolCatalog -Scope $Scope -ResolvedProject $resolvedProject)
+
+    if ($SelectedTools.Count -gt 0) {
+        if ($Scope -eq "project" -and ($SelectedTools -contains "antigravity")) {
+            Write-Host "[INFO] Antigravity ya lee <proyecto>\.agents\skills directamente." -ForegroundColor Gray
+        }
+        foreach ($tool in $catalog) {
+            if ($SelectedTools -contains $tool.Id) {
+                $targets += $tool
+            }
+        }
+    } elseif ($IncludeMissingForUninstall) {
+        foreach ($tool in $catalog) {
+            $targets += $tool
+        }
+    } elseif ($WithTools) {
+        $detectedCount = 0
+        foreach ($tool in $catalog) {
+            if (Test-PathSafe -Path $tool.BaseDir) {
+                Write-Host ("[DETECTADA] {0} ({1})" -f $tool.Id, $tool.BaseDir) -ForegroundColor DarkCyan
+                $targets += $tool
+                $detectedCount++
+            }
+        }
+        if ($detectedCount -eq 0) {
+            Write-Host "[INFO] No se detectaron carpetas previas de herramientas (.gemini/antigravity, .claude, .cursor, .codex)." -ForegroundColor Yellow
+            Write-Host "       Usa -Tools <lista> (ej. -Tools antigravity,claude) si deseas crearlas explicitamente." -ForegroundColor Gray
         }
     }
     return $targets
@@ -351,10 +430,13 @@ function Invoke-SyncSkills {
 }
 
 function Show-Status {
-    param([string]$BaseProjectPath = "")
+    param(
+        [string]$BaseProjectPath = "",
+        [string[]]$SelectedTools = @()
+    )
     $skills = @(Get-RepoSkills)
     $scope = if ([string]::IsNullOrWhiteSpace($BaseProjectPath)) { "global" } else { "project" }
-    $targets = @(Get-TargetSkillDirectories -Scope $scope -BaseProjectPath $BaseProjectPath -WithTools $true)
+    $targets = @(Get-TargetSkillDirectories -Scope $scope -BaseProjectPath $BaseProjectPath -WithTools $false -SelectedTools $SelectedTools -IncludeMissingForUninstall:($SelectedTools.Count -eq 0))
 
     Write-Host "`n=== Estado de enlaces por skill hacia $SourceSkills ===" -ForegroundColor Cyan
     Write-Host ("Skills propias en el repo: {0}" -f $skills.Count)
@@ -372,7 +454,11 @@ function Show-Status {
         }
 
         if (-not $dirExists) {
-            Write-Host "  [NO EXISTE] Carpeta aun no creada." -ForegroundColor DarkGray
+            if ($entry.Id -ne "agents" -and (-not (Test-PathSafe -Path $entry.BaseDir))) {
+                Write-Host ("  [NO DETECTADA] No existe la carpeta base ({0})." -f $entry.BaseDir) -ForegroundColor DarkGray
+            } else {
+                Write-Host "  [NO EXISTE] Carpeta aun no creada." -ForegroundColor DarkGray
+            }
             continue
         }
 
@@ -421,11 +507,12 @@ function Show-Status {
 function Invoke-Uninstall {
     param(
         [string]$BaseProjectPath = "",
-        [bool]$WithTools = $true
+        [bool]$WithTools = $true,
+        [string[]]$SelectedTools = @()
     )
 
     $scope = if ([string]::IsNullOrWhiteSpace($BaseProjectPath)) { "global" } else { "project" }
-    $targets = @(Get-TargetSkillDirectories -Scope $scope -BaseProjectPath $BaseProjectPath -WithTools $WithTools)
+    $targets = @(Get-TargetSkillDirectories -Scope $scope -BaseProjectPath $BaseProjectPath -WithTools $WithTools -SelectedTools $SelectedTools -IncludeMissingForUninstall:($WithTools -and $SelectedTools.Count -eq 0))
 
     foreach ($entry in $targets) {
         $destDir = $entry.Dir
@@ -470,10 +557,11 @@ function Start-InteractiveMenu {
         Write-Host ("Origen: {0} ({1} skill(s) propia(s))" -f $SourceSkills, $skills.Count)
         Write-Host ""
         Write-Host "  1) Enlazar mis skills globalmente ($HOME\.agents\skills)"
-        Write-Host "  2) Enlazar global + herramientas (Antigravity, Claude, Cursor, Codex)"
-        Write-Host "  3) Enlazar mis skills en un proyecto (<proyecto>\.agents\skills)"
-        Write-Host "  4) Ver estado de enlaces y skills externas"
-        Write-Host "  5) Desinstalar solo mis enlaces globales"
+        Write-Host "  2) Enlazar global + herramientas detectadas"
+        Write-Host "  3) Enlazar global + herramientas especificas (antigravity, claude, cursor, codex)"
+        Write-Host "  4) Enlazar mis skills en un proyecto (<proyecto>\.agents\skills)"
+        Write-Host "  5) Ver estado de enlaces y skills externas"
+        Write-Host "  6) Desinstalar solo mis enlaces globales"
         Write-Host "  0) Salir"
         Write-Host ""
         $choice = Read-Host "Elige una opcion"
@@ -488,21 +576,36 @@ function Start-InteractiveMenu {
                 $null = Invoke-SyncSkills -TargetDirs $targets
             }
             "3" {
+                $rawTools = Read-Host "Herramientas separadas por coma (antigravity,claude,cursor,codex,all)"
+                try {
+                    $chosen = @(Resolve-RequestedTools -ToolArgs @($rawTools))
+                } catch {
+                    Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+                    continue
+                }
+                if ($chosen.Count -eq 0) {
+                    Write-Host "[ERROR] Debes indicar al menos una herramienta." -ForegroundColor Red
+                    continue
+                }
+                $targets = @(Get-TargetSkillDirectories -Scope "global" -BaseProjectPath "" -WithTools $false -SelectedTools $chosen)
+                $null = Invoke-SyncSkills -TargetDirs $targets
+            }
+            "4" {
                 $proj = Read-Host "Ingresa la ruta del proyecto (ej. C:\Repo\mi-proyecto)"
                 if ([string]::IsNullOrWhiteSpace($proj) -or -not (Test-Path -LiteralPath $proj)) {
                     Write-Host "[ERROR] Ruta invalida o inexistente: $proj" -ForegroundColor Red
                     continue
                 }
-                $askTools = Read-Host "¿Enlazar tambien en .claude/.cursor/.codex del proyecto? (s/N)"
+                $askTools = Read-Host "¿Enlazar tambien en herramientas detectadas (.claude/.cursor/.codex) del proyecto? (s/N)"
                 $withTools = ($askTools -match '^[sSyY]')
                 $targets = @(Get-TargetSkillDirectories -Scope "project" -BaseProjectPath $proj -WithTools $withTools)
                 $null = Invoke-SyncSkills -TargetDirs $targets
             }
-            "4" {
+            "5" {
                 $proj = Read-Host "Ruta de proyecto a revisar (Enter para revisar global)"
                 Show-Status -BaseProjectPath $proj
             }
-            "5" {
+            "6" {
                 Invoke-Uninstall -WithTools $true
             }
             "0" { return }
@@ -521,12 +624,22 @@ if (-not (Test-Path -LiteralPath $SourceSkills)) {
     exit 1
 }
 
+$ResolvedTools = @()
+if ($Tools.Count -gt 0) {
+    try {
+        $ResolvedTools = @(Resolve-RequestedTools -ToolArgs $Tools)
+    } catch {
+        Write-Host "[ERROR] $($_.Exception.Message)" -ForegroundColor Red
+        exit 1
+    }
+}
+
 switch ($Mode) {
     "menu" {
         Start-InteractiveMenu
     }
     "global" {
-        $targets = @(Get-TargetSkillDirectories -Scope "global" -BaseProjectPath "" -WithTools $IncludeTools.IsPresent)
+        $targets = @(Get-TargetSkillDirectories -Scope "global" -BaseProjectPath "" -WithTools $IncludeTools.IsPresent -SelectedTools $ResolvedTools)
         $ok = Invoke-SyncSkills -TargetDirs $targets
         if (-not $ok) { exit 1 }
     }
@@ -538,14 +651,14 @@ switch ($Mode) {
             Write-Host "[ERROR] El directorio del proyecto no existe: $ProjectPath" -ForegroundColor Red
             exit 1
         }
-        $targets = @(Get-TargetSkillDirectories -Scope "project" -BaseProjectPath $ProjectPath -WithTools $IncludeTools.IsPresent)
+        $targets = @(Get-TargetSkillDirectories -Scope "project" -BaseProjectPath $ProjectPath -WithTools $IncludeTools.IsPresent -SelectedTools $ResolvedTools)
         $ok = Invoke-SyncSkills -TargetDirs $targets
         if (-not $ok) { exit 1 }
     }
     "status" {
-        Show-Status -BaseProjectPath $ProjectPath
+        Show-Status -BaseProjectPath $ProjectPath -SelectedTools $ResolvedTools
     }
     "uninstall" {
-        Invoke-Uninstall -BaseProjectPath $ProjectPath -WithTools ($IncludeTools.IsPresent -or [string]::IsNullOrWhiteSpace($ProjectPath))
+        Invoke-Uninstall -BaseProjectPath $ProjectPath -WithTools ($IncludeTools.IsPresent -or [string]::IsNullOrWhiteSpace($ProjectPath) -or $ResolvedTools.Count -gt 0) -SelectedTools $ResolvedTools
     }
 }

@@ -7,6 +7,7 @@ SOURCE_SKILLS="$SCRIPT_DIR/skills"
 MODE="menu"
 PROJECT_PATH=""
 INCLUDE_TOOLS=0
+TOOLS_RAW=""
 PRUNE=0
 FORCE=0
 DRY_RUN=0
@@ -24,7 +25,8 @@ Modos:
   --uninstall [RUTA]   Elimina solo los symlinks que apuntan a skills de este repositorio
 
 Opciones:
-  --include-tools      Incluye enlaces por skill en ~/.gemini/antigravity/skills, ~/.claude/skills, ~/.cursor/skills, ~/.codex/skills
+  --include-tools      Detecta herramientas existentes (.gemini/antigravity, .claude, .cursor, .codex) y enlaza en ellas
+  --tools <lista>      Lista explicita de herramientas (antigravity,claude,cursor,codex o all); crea sus carpetas si faltan
   --prune              Elimina symlinks rotos en destino que apuntaban a skills borradas de este repo
   --force              Respalda una skill real con el mismo nombre (.backup.FECHA) y reemplaza enlaces previos
   --dry-run            Muestra las acciones sin realizar cambios
@@ -32,8 +34,9 @@ Opciones:
 
 Ejemplos:
   ./install.sh --global
-  ./install.sh --global --include-tools --prune
-  ./install.sh --project ~/proyectos/mi-app
+  ./install.sh --global --include-tools
+  ./install.sh --global --tools antigravity,claude
+  ./install.sh --project ~/proyectos/mi-app --tools claude,cursor
   ./install.sh --status
   ./install.sh --uninstall --include-tools
 EOF
@@ -211,6 +214,112 @@ prune_in_directory() {
   shopt -u nullglob
 }
 
+resolve_requested_tools() {
+  local raw="$1"
+  local valid="antigravity claude cursor codex"
+  local out=""
+  local OLD_IFS="$IFS"
+  IFS=','
+  for token in $raw; do
+    IFS="$OLD_IFS"
+    local name
+    name="$(printf '%s' "$token" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
+    [[ -z "$name" ]] && continue
+    if [[ "$name" == "all" ]]; then
+      for v in $valid; do
+        case " $out " in
+          *" $v "*) ;;
+          *) out="$out $v" ;;
+        esac
+      done
+      continue
+    fi
+    case " $valid " in
+      *" $name "*)
+        case " $out " in
+          *" $name "*) ;;
+          *) out="$out $name" ;;
+        esac
+        ;;
+      *)
+        echo "[ERROR] Herramienta desconocida '$name'. Opciones validas: antigravity, claude, cursor, codex, all" >&2
+        return 1
+        ;;
+    esac
+  done
+  IFS="$OLD_IFS"
+  printf '%s\n' "${out# }"
+}
+
+tool_catalog() {
+  local scope="$1"
+  local proj="${2:-}"
+  if [[ "$scope" == "global" ]]; then
+    printf '%s\n' "antigravity|Antigravity skills|$HOME/.gemini/antigravity|$HOME/.gemini/antigravity/skills"
+    printf '%s\n' "claude|Claude Code skills|$HOME/.claude|$HOME/.claude/skills"
+    printf '%s\n' "cursor|Cursor skills|$HOME/.cursor|$HOME/.cursor/skills"
+    printf '%s\n' "codex|Codex skills|$HOME/.codex|$HOME/.codex/skills"
+  else
+    proj="$(resolve_path "$proj")"
+    printf '%s\n' "claude|Proyecto Claude skills|$proj/.claude|$proj/.claude/skills"
+    printf '%s\n' "cursor|Proyecto Cursor skills|$proj/.cursor|$proj/.cursor/skills"
+    printf '%s\n' "codex|Proyecto Codex skills|$proj/.codex|$proj/.codex/skills"
+  fi
+}
+
+collect_targets() {
+  local scope="$1"
+  local proj="${2:-}"
+  local with_tools="$3"
+  local selected_tools="${4:-}"
+  local include_all_for_check="${5:-0}"
+
+  if [[ "$scope" == "global" ]]; then
+    printf '%s\n' "agents|Global .agents/skills|$HOME/.agents|$HOME/.agents/skills"
+  else
+    proj="$(resolve_path "$proj")"
+    printf '%s\n' "agents|Proyecto .agents/skills|$proj/.agents|$proj/.agents/skills"
+  fi
+
+  if [[ -n "$selected_tools" ]]; then
+    if [[ "$scope" == "project" ]]; then
+      case " $selected_tools " in
+        *" antigravity "*)
+          echo "[INFO] Antigravity ya lee <proyecto>/.agents/skills directamente." >&2
+          ;;
+      esac
+    fi
+    local line tid
+    while IFS= read -r line; do
+      tid="${line%%|*}"
+      case " $selected_tools " in
+        *" $tid "*) printf '%s\n' "$line" ;;
+      esac
+    done < <(tool_catalog "$scope" "$proj")
+  elif [[ "$include_all_for_check" -eq 1 ]]; then
+    tool_catalog "$scope" "$proj"
+  elif [[ "$with_tools" -eq 1 ]]; then
+    local detected=0
+    local line tid rest label base_dir
+    while IFS= read -r line; do
+      tid="${line%%|*}"
+      rest="${line#*|}"
+      label="${rest%%|*}"
+      rest="${rest#*|}"
+      base_dir="${rest%%|*}"
+      if [[ -d "$base_dir" ]]; then
+        echo "[DETECTADA] $tid ($base_dir)" >&2
+        printf '%s\n' "$line"
+        detected=$((detected + 1))
+      fi
+    done < <(tool_catalog "$scope" "$proj")
+    if [[ "$detected" -eq 0 ]]; then
+      echo "[INFO] No se detectaron carpetas previas de herramientas (.gemini/antigravity, .claude, .cursor, .codex)." >&2
+      echo "       Usa --tools <lista> (ej. --tools antigravity,claude) si deseas crearlas explicitamente." >&2
+    fi
+  fi
+}
+
 sync_target_directories() {
   local ok=0
   local skills=()
@@ -223,10 +332,11 @@ sync_target_directories() {
     echo "       Crea carpetas como skills/mi-skill/SKILL.md y vuelve a ejecutar."
   fi
 
-  local entry label dest_dir
+  local entry rest label dest_dir
   for entry in "$@"; do
-    label="${entry%%|*}"
-    dest_dir="${entry#*|}"
+    rest="${entry#*|}"
+    label="${rest%%|*}"
+    dest_dir="${rest##*|}"
     echo ""
     echo "--- $label: $dest_dir ---"
 
@@ -249,35 +359,11 @@ sync_target_directories() {
   return "$ok"
 }
 
-collect_targets() {
-  local scope="$1"
-  local proj="${2:-}"
-  local with_tools="$3"
-
-  if [[ "$scope" == "global" ]]; then
-    printf '%s\n' "Global .agents/skills|$HOME/.agents/skills"
-    if [[ "$with_tools" -eq 1 ]]; then
-      printf '%s\n' "Antigravity skills|$HOME/.gemini/antigravity/skills"
-      printf '%s\n' "Claude Code skills|$HOME/.claude/skills"
-      printf '%s\n' "Cursor skills|$HOME/.cursor/skills"
-      printf '%s\n' "Codex skills|$HOME/.codex/skills"
-    fi
-  else
-    proj="$(resolve_path "$proj")"
-    printf '%s\n' "Proyecto .agents/skills|$proj/.agents/skills"
-    if [[ "$with_tools" -eq 1 ]]; then
-      printf '%s\n' "Proyecto Claude skills|$proj/.claude/skills"
-      printf '%s\n' "Proyecto Cursor skills|$proj/.cursor/skills"
-      printf '%s\n' "Proyecto Codex skills|$proj/.codex/skills"
-    fi
-  fi
-}
-
 run_global() {
   local targets=()
   while IFS= read -r line; do
     [[ -n "$line" ]] && targets+=("$line")
-  done < <(collect_targets "global" "" "$INCLUDE_TOOLS")
+  done < <(collect_targets "global" "" "$INCLUDE_TOOLS" "$TOOLS_RESOLVED" 0)
   sync_target_directories "${targets[@]}"
 }
 
@@ -293,7 +379,7 @@ run_project() {
   local targets=()
   while IFS= read -r line; do
     [[ -n "$line" ]] && targets+=("$line")
-  done < <(collect_targets "project" "$proj" "$INCLUDE_TOOLS")
+  done < <(collect_targets "project" "$proj" "$INCLUDE_TOOLS" "$TOOLS_RESOLVED" 0)
   sync_target_directories "${targets[@]}"
 }
 
@@ -313,19 +399,26 @@ run_status() {
     [[ -n "$s" ]] && skills+=("$s")
   done < <(list_repo_skills)
 
+  local check_all=1
+  [[ -n "$TOOLS_RESOLVED" ]] && check_all=0
+
   local targets=()
   while IFS= read -r line; do
     [[ -n "$line" ]] && targets+=("$line")
-  done < <(collect_targets "$scope" "$proj" 1)
+  done < <(collect_targets "$scope" "$proj" 0 "$TOOLS_RESOLVED" "$check_all")
 
   echo ""
   echo "=== Estado de enlaces por skill hacia $SOURCE_SKILLS ==="
   echo "Skills propias en el repo: ${#skills[@]}"
 
-  local entry label dest_dir
+  local entry tid rest label base_dir dest_dir
   for entry in "${targets[@]}"; do
-    label="${entry%%|*}"
-    dest_dir="${entry#*|}"
+    tid="${entry%%|*}"
+    rest="${entry#*|}"
+    label="${rest%%|*}"
+    rest="${rest#*|}"
+    base_dir="${rest%%|*}"
+    dest_dir="${rest#*|}"
     echo ""
     echo "[$label] $dest_dir"
 
@@ -334,7 +427,11 @@ run_status() {
       continue
     fi
     if [[ ! -d "$dest_dir" ]]; then
-      echo "  [NO EXISTE] Carpeta aun no creada."
+      if [[ "$tid" != "agents" && ! -d "$base_dir" ]]; then
+        echo "  [NO DETECTADA] No existe la carpeta base ($base_dir)."
+      else
+        echo "  [NO EXISTE] Carpeta aun no creada."
+      fi
       continue
     fi
 
@@ -381,25 +478,28 @@ run_status() {
 run_uninstall() {
   local proj="${1:-}"
   local scope="global"
-  local with_tools="$INCLUDE_TOOLS"
+  local check_all=0
   if [[ -n "$proj" ]]; then
     if [[ ! -d "$proj" ]]; then
       echo "[ERROR] El directorio del proyecto no existe: $proj"
       return 1
     fi
     scope="project"
+    if [[ "$INCLUDE_TOOLS" -eq 1 && -z "$TOOLS_RESOLVED" ]]; then
+      check_all=1
+    fi
   else
-    with_tools=1
+    [[ -z "$TOOLS_RESOLVED" ]] && check_all=1
   fi
 
   local targets=()
   while IFS= read -r line; do
     [[ -n "$line" ]] && targets+=("$line")
-  done < <(collect_targets "$scope" "$proj" "$with_tools")
+  done < <(collect_targets "$scope" "$proj" "$INCLUDE_TOOLS" "$TOOLS_RESOLVED" "$check_all")
 
   local entry dest_dir
   for entry in "${targets[@]}"; do
-    dest_dir="${entry#*|}"
+    dest_dir="${entry##*|}"
     if [[ -L "$dest_dir" ]]; then
       local t
       t="$(resolve_link_target "$dest_dir")"
@@ -448,42 +548,58 @@ run_menu() {
     echo "Origen: $SOURCE_SKILLS (${#skills[@]} skill(s) propia(s))"
     echo ""
     echo "  1) Enlazar mis skills globalmente (~/.agents/skills)"
-    echo "  2) Enlazar global + herramientas (Antigravity, Claude, Cursor, Codex)"
-    echo "  3) Enlazar mis skills en un proyecto (<proyecto>/.agents/skills)"
-    echo "  4) Ver estado de enlaces y skills externas"
-    echo "  5) Desinstalar solo mis enlaces globales"
+    echo "  2) Enlazar global + herramientas detectadas"
+    echo "  3) Enlazar global + herramientas especificas (antigravity, claude, cursor, codex)"
+    echo "  4) Enlazar mis skills en un proyecto (<proyecto>/.agents/skills)"
+    echo "  5) Ver estado de enlaces y skills externas"
+    echo "  6) Desinstalar solo mis enlaces globales"
     echo "  0) Salir"
     echo ""
     read -r -p "Elige una opcion: " choice
     case "$choice" in
       1)
         INCLUDE_TOOLS=0
+        TOOLS_RESOLVED=""
         run_global || true
         ;;
       2)
         INCLUDE_TOOLS=1
+        TOOLS_RESOLVED=""
         run_global || true
         ;;
       3)
+        read -r -p "Herramientas separadas por coma (antigravity,claude,cursor,codex,all): " raw_tools
+        TOOLS_RESOLVED="$(resolve_requested_tools "$raw_tools")" || continue
+        if [[ -z "$TOOLS_RESOLVED" ]]; then
+          echo "[ERROR] Debes indicar al menos una herramienta."
+          continue
+        fi
+        INCLUDE_TOOLS=0
+        run_global || true
+        ;;
+      4)
         read -r -p "Ingresa la ruta del proyecto (ej. ~/proyectos/mi-app): " proj
         if [[ -z "$proj" || ! -d "$proj" ]]; then
           echo "[ERROR] Ruta invalida o inexistente: $proj"
           continue
         fi
-        read -r -p "¿Enlazar tambien en .claude/.cursor/.codex del proyecto? (s/N): " ask_tools
+        read -r -p "¿Enlazar tambien en herramientas detectadas (.claude/.cursor/.codex) del proyecto? (s/N): " ask_tools
         if [[ "$ask_tools" =~ ^[sSyY] ]]; then
           INCLUDE_TOOLS=1
         else
           INCLUDE_TOOLS=0
         fi
+        TOOLS_RESOLVED=""
         run_project "$proj" || true
         ;;
-      4)
+      5)
         read -r -p "Ruta de proyecto a revisar (Enter para revisar global): " proj
+        TOOLS_RESOLVED=""
         run_status "$proj"
         ;;
-      5)
+      6)
         INCLUDE_TOOLS=1
+        TOOLS_RESOLVED=""
         run_uninstall ""
         ;;
       0) exit 0 ;;
@@ -491,6 +607,8 @@ run_menu() {
     esac
   done
 }
+
+TOOLS_RESOLVED=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -529,6 +647,27 @@ while [[ $# -gt 0 ]]; do
       INCLUDE_TOOLS=1
       shift
       ;;
+    --tools)
+      if [[ $# -lt 2 ]]; then
+        echo "[ERROR] --tools requiere una lista (ej. --tools antigravity,claude)"
+        exit 1
+      fi
+      if [[ -n "$TOOLS_RAW" ]]; then
+        TOOLS_RAW="$TOOLS_RAW,$2"
+      else
+        TOOLS_RAW="$2"
+      fi
+      shift 2
+      ;;
+    --tools=*)
+      val="${1#--tools=}"
+      if [[ -n "$TOOLS_RAW" ]]; then
+        TOOLS_RAW="$TOOLS_RAW,$val"
+      else
+        TOOLS_RAW="$val"
+      fi
+      shift
+      ;;
     --prune)
       PRUNE=1
       shift
@@ -552,6 +691,10 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+if [[ -n "$TOOLS_RAW" ]]; then
+  TOOLS_RESOLVED="$(resolve_requested_tools "$TOOLS_RAW")"
+fi
 
 if [[ ! -d "$SOURCE_SKILLS" ]]; then
   echo "[ERROR] No se encontro $SOURCE_SKILLS"
