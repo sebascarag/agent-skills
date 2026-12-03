@@ -1,0 +1,19 @@
+# OS files
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Backups & logs
+*.bak
+*.backup.*
+*.tmp
+*.log
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
