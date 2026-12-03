@@ -1,26 +1,26 @@
 ﻿<#
 .SYNOPSIS
-    Crea enlaces simbolicos (o junctions) por cada skill propia hacia .\.agents\skills respetando skills existentes de otros origenes.
+    Creates per-skill symbolic links (or junctions) into .\.agents\skills while preserving existing skills from other sources.
 
 .DESCRIPTION
-    En lugar de reemplazar toda la carpeta .\.agents o .\.agents\skills, este script recorre cada skill
-    propia ubicada en <repo>\skills\<nombre-skill> y crea un enlace individual dentro de:
-      - Global: $HOME\.agents\skills\<nombre-skill> (y opcionalmente en .gemini\antigravity\skills, .claude\skills, .cursor\skills, .codex\skills)
-      - Proyecto: <proyecto>\.agents\skills\<nombre-skill> (y opcionalmente en .claude\skills, .cursor\skills, .codex\skills del proyecto)
+    Instead of replacing the entire .\.agents or .\.agents\skills directory, this script iterates over each
+    skill stored under <repo>\skills\<skill-name> and creates an individual link inside:
+      - Global: $HOME\.agents\skills\<skill-name> (and optionally .gemini\antigravity\skills, .claude\skills, .cursor\skills, .codex\skills)
+      - Project: <project>\.agents\skills\<skill-name> (and optionally .claude\skills, .cursor\skills, .codex\skills inside the project)
 
-    Cualquier skill existente de otro origen en las carpetas destino permanece intacta.
+    Any existing skills from other sources in the target directories remain untouched.
 
 .EXAMPLE
     .\install.ps1
-    Abre el menu interactivo.
+    Opens the interactive menu.
 
 .EXAMPLE
     .\install.ps1 -Mode global -IncludeTools
-    Enlaza cada skill propia en $HOME\.agents\skills y en Antigravity, Claude, Cursor y Codex.
+    Links each skill into $HOME\.agents\skills and any detected tool directories.
 
 .EXAMPLE
-    .\install.ps1 -Mode project -ProjectPath "C:\Proyectos\mi-app"
-    Enlaza cada skill propia en C:\Proyectos\mi-app\.agents\skills\<skill>.
+    .\install.ps1 -Mode project -ProjectPath "C:\Projects\my-app"
+    Links each skill into C:\Projects\my-app\.agents\skills\<skill>.
 #>
 [CmdletBinding()]
 param(
@@ -53,31 +53,31 @@ $SourceSkills = Join-Path $RepoRoot "skills"
 
 function Show-Help {
     Write-Host @'
-Uso:
-  .\install.ps1 [opciones]
+Usage:
+  .\install.ps1 [options]
 
-Modos (-Mode):
-  menu       Menu interactivo (por defecto)
-  global     Enlaza cada skill en $HOME\.agents\skills\<skill>
-  project    Enlaza cada skill en <ProjectPath>\.agents\skills\<skill>
-  status     Muestra el estado de tus skills y detecta cuantas skills externas conviven
-  uninstall  Elimina solo los enlaces que apuntan a skills de este repositorio
+Modes (-Mode):
+  menu       Interactive menu (default)
+  global     Links each skill into $HOME\.agents\skills\<skill>
+  project    Links each skill into <ProjectPath>\.agents\skills\<skill>
+  status     Shows link status for your skills and counts preserved external skills
+  uninstall  Removes only links pointing to skills in this repository
 
-Opciones:
-  -ProjectPath <ruta>   Ruta del proyecto destino (para -Mode project/status/uninstall)
-  -IncludeTools         Detecta herramientas existentes (.gemini/antigravity, .claude, .cursor, .codex) y enlaza en ellas
-  -Tools <lista>        Lista explicita de herramientas (antigravity, claude, cursor, codex o all); crea sus carpetas si faltan
-  -LinkType <tipo>      auto (defecto: symlink con fallback a junction) | symlink | junction
-  -Prune                Elimina enlaces rotos en destino que apuntaban a skills borradas de este repo
-  -Force                Respalda una skill real con el mismo nombre (.backup.FECHA) y reemplaza enlaces previos
-  -DryRun               Muestra las acciones sin realizar cambios
-  -Help                 Muestra esta ayuda
+Options:
+  -ProjectPath <path>   Target project path (for -Mode project/status/uninstall)
+  -IncludeTools         Detects existing tool folders (.gemini/antigravity, .claude, .cursor, .codex) and links into them
+  -Tools <list>         Explicit list of tools (antigravity, claude, cursor, codex, or all); creates folders if missing
+  -LinkType <type>      auto (default: symlink with junction fallback) | symlink | junction
+  -Prune                Removes broken links at target that pointed to skills deleted from this repo
+  -Force                Backs up an existing real skill folder (.backup.TIMESTAMP) and replaces previous links
+  -DryRun               Prints planned actions without making changes
+  -Help                 Shows this help message
 
-Ejemplos:
+Examples:
   .\install.ps1 -Mode global
   .\install.ps1 -Mode global -IncludeTools
   .\install.ps1 -Mode global -Tools antigravity,claude
-  .\install.ps1 -Mode project -ProjectPath "C:\mi-proyecto" -Tools claude,cursor
+  .\install.ps1 -Mode project -ProjectPath "C:\my-project" -Tools claude,cursor
   .\install.ps1 -Mode status
   .\install.ps1 -Mode uninstall -IncludeTools
 '@
@@ -90,7 +90,7 @@ function Normalize-PathValue {
     try {
         $cleaned = [System.IO.Path]::GetFullPath($cleaned)
     } catch {
-        # Mantener valor limpio si no se puede resolver
+        # Keep cleaned string if full path cannot be resolved
     }
     return $cleaned.TrimEnd('\', '/').ToLowerInvariant()
 }
@@ -105,10 +105,19 @@ function Get-RepoSkills {
 
 function Test-PathExistsRaw {
     param([string]$Path)
-    # Detecta incluso enlaces simbolicos rotos
+    # Detects broken symbolic links as well
     try {
         $null = Get-Item -LiteralPath $Path -Force -ErrorAction Stop
         return $true
+    } catch {
+        return $false
+    }
+}
+
+function Test-PathSafe {
+    param([string]$Path)
+    try {
+        return (Test-Path -LiteralPath $Path -ErrorAction Stop)
     } catch {
         return $false
     }
@@ -149,7 +158,7 @@ function Test-TargetBelongsToRepo {
 function Remove-ReparsePointSafely {
     param([string]$LinkPath)
     if ($DryRun) {
-        Write-Host "[DRY-RUN] Eliminaria enlace: $LinkPath" -ForegroundColor Cyan
+        Write-Host "[DRY-RUN] Would remove link: $LinkPath" -ForegroundColor Cyan
         return
     }
     try {
@@ -164,22 +173,22 @@ function Ensure-RealDirectory {
     $normDir = Normalize-PathValue $DirPath
     $normSourceSkills = Normalize-PathValue $SourceSkills
     if ($normDir -eq $normSourceSkills) {
-        Write-Host "[ERROR] El directorio destino coincide con el origen del repositorio: $DirPath" -ForegroundColor Red
+        Write-Host "[ERROR] Target directory matches repository source: $DirPath" -ForegroundColor Red
         return $false
     }
 
     if (Test-PathExistsRaw -Path $DirPath) {
         if (Test-IsReparsePoint -Path $DirPath) {
             $target = Get-LinkTargetNormalized -Path $DirPath
-            Write-Host "[WARN] $DirPath es un enlace completo (-> $target), no un directorio real." -ForegroundColor Yellow
-            Write-Host "       Para respetar skills de otros origenes, debe ser una carpeta real." -ForegroundColor Yellow
+            Write-Host "[WARN] $DirPath is a whole-folder link (-> $target), not a real directory." -ForegroundColor Yellow
+            Write-Host "       To preserve skills from other sources, it must be a real directory." -ForegroundColor Yellow
             return $false
         }
         return $true
     }
 
     if ($DryRun) {
-        Write-Host "[DRY-RUN] Crearia carpeta destino: $DirPath" -ForegroundColor Cyan
+        Write-Host "[DRY-RUN] Would create target directory: $DirPath" -ForegroundColor Cyan
         return $true
     }
 
@@ -197,12 +206,12 @@ function New-SkillLink {
     $normTarget = Normalize-PathValue $TargetPath
 
     if ($normLink -eq $normTarget) {
-        Write-Host "[ERROR] No se puede enlazar una skill sobre si misma: $LinkPath" -ForegroundColor Red
+        Write-Host "[ERROR] Cannot link a skill onto itself: $LinkPath" -ForegroundColor Red
         return $false
     }
 
     if (-not (Test-Path -LiteralPath $TargetPath)) {
-        Write-Host "[ERROR] No existe la skill origen: $TargetPath" -ForegroundColor Red
+        Write-Host "[ERROR] Source skill does not exist: $TargetPath" -ForegroundColor Red
         return $false
     }
 
@@ -210,32 +219,32 @@ function New-SkillLink {
         if (Test-IsReparsePoint -Path $LinkPath) {
             $currentTarget = Get-LinkTargetNormalized -Path $LinkPath
             if ($currentTarget -eq $normTarget) {
-                Write-Host "[OK] Ya enlazada: $LinkPath -> $TargetPath" -ForegroundColor Green
+                Write-Host "[OK] Already linked: $LinkPath -> $TargetPath" -ForegroundColor Green
                 return $true
             }
             if (-not $Force) {
-                Write-Host "[WARN] Ya existe un enlace distinto en $LinkPath (apunta a '$currentTarget'). Usa -Force para reemplazar." -ForegroundColor Yellow
+                Write-Host "[WARN] A different link already exists at $LinkPath (points to '$currentTarget'). Use -Force to replace." -ForegroundColor Yellow
                 return $false
             }
             Remove-ReparsePointSafely -LinkPath $LinkPath
         } else {
             if (-not $Force) {
-                Write-Host "[WARN] Ya existe una carpeta real con el mismo nombre en $LinkPath. Se respeta; usa -Force para respaldarla y enlazar." -ForegroundColor Yellow
+                Write-Host "[WARN] A real directory with the same name already exists at $LinkPath. Preserved; use -Force to back up and link." -ForegroundColor Yellow
                 return $false
             }
             $stamp = Get-Date -Format "yyyyMMdd-HHmmss"
             $backupPath = "$LinkPath.backup.$stamp"
             if ($DryRun) {
-                Write-Host "[DRY-RUN] Respaldaria existente $LinkPath -> $backupPath" -ForegroundColor Cyan
+                Write-Host "[DRY-RUN] Would back up existing $LinkPath -> $backupPath" -ForegroundColor Cyan
             } else {
                 Move-Item -LiteralPath $LinkPath -Destination $backupPath -Force
-                Write-Host "[BACKUP] Movido existente a: $backupPath" -ForegroundColor DarkYellow
+                Write-Host "[BACKUP] Moved existing folder to: $backupPath" -ForegroundColor DarkYellow
             }
         }
     }
 
     if ($DryRun) {
-        Write-Host "[DRY-RUN] Enlazaria skill ($LinkType): $LinkPath -> $TargetPath" -ForegroundColor Cyan
+        Write-Host "[DRY-RUN] Would link skill ($LinkType): $LinkPath -> $TargetPath" -ForegroundColor Cyan
         return $true
     }
 
@@ -243,40 +252,31 @@ function New-SkillLink {
     if ($LinkType -eq "symlink" -or $LinkType -eq "auto") {
         try {
             New-Item -ItemType SymbolicLink -Path $LinkPath -Target $TargetPath -ErrorAction Stop | Out-Null
-            Write-Host "[OK] SymbolicLink creado: $LinkPath -> $TargetPath" -ForegroundColor Green
+            Write-Host "[OK] SymbolicLink created: $LinkPath -> $TargetPath" -ForegroundColor Green
             $created = $true
         } catch {
             if ($LinkType -eq "symlink") {
-                Write-Host "[ERROR] No se pudo crear SymbolicLink en Windows." -ForegroundColor Red
-                Write-Host "        Activa el 'Modo para programadores' en Configuracion o ejecuta PowerShell como Administrador." -ForegroundColor Yellow
-                Write-Host "        Detalle: $($_.Exception.Message)" -ForegroundColor DarkGray
+                Write-Host "[ERROR] Failed to create SymbolicLink on Windows." -ForegroundColor Red
+                Write-Host "        Enable 'Developer Mode' in Windows Settings or run PowerShell as Administrator." -ForegroundColor Yellow
+                Write-Host "        Details: $($_.Exception.Message)" -ForegroundColor DarkGray
                 return $false
             }
-            Write-Host "[INFO] Sin permisos de SymbolicLink; usando Directory Junction (/J)..." -ForegroundColor Yellow
+            Write-Host "[INFO] Insufficient permissions for SymbolicLink; falling back to Directory Junction (/J)..." -ForegroundColor Yellow
         }
     }
 
     if (-not $created) {
         try {
             New-Item -ItemType Junction -Path $LinkPath -Target $TargetPath -ErrorAction Stop | Out-Null
-            Write-Host "[OK] Junction creado: $LinkPath -> $TargetPath" -ForegroundColor Green
+            Write-Host "[OK] Junction created: $LinkPath -> $TargetPath" -ForegroundColor Green
             $created = $true
         } catch {
-            Write-Host "[ERROR] No se pudo crear Junction en ${LinkPath}: $($_.Exception.Message)" -ForegroundColor Red
+            Write-Host "[ERROR] Failed to create Junction at ${LinkPath}: $($_.Exception.Message)" -ForegroundColor Red
             return $false
         }
     }
 
     return $true
-}
-
-function Test-PathSafe {
-    param([string]$Path)
-    try {
-        return (Test-Path -LiteralPath $Path -ErrorAction Stop)
-    } catch {
-        return $false
-    }
 }
 
 function Resolve-RequestedTools {
@@ -297,7 +297,7 @@ function Resolve-RequestedTools {
                 continue
             }
             if ($valid -notcontains $name) {
-                throw "Herramienta desconocida '$name'. Opciones validas: antigravity, claude, cursor, codex, all"
+                throw "Unknown tool '$name'. Valid options: antigravity, claude, cursor, codex, all"
             }
             if (-not $resolved.Contains($name)) { $resolved.Add($name) }
         }
@@ -321,9 +321,9 @@ function Get-ToolCatalog {
     }
 
     return @(
-        @{ Id = "claude"; BaseDir = (Join-Path $ResolvedProject ".claude"); Dir = (Join-Path $ResolvedProject ".claude\skills"); Label = "Proyecto Claude skills" },
-        @{ Id = "cursor"; BaseDir = (Join-Path $ResolvedProject ".cursor"); Dir = (Join-Path $ResolvedProject ".cursor\skills"); Label = "Proyecto Cursor skills" },
-        @{ Id = "codex";  BaseDir = (Join-Path $ResolvedProject ".codex");  Dir = (Join-Path $ResolvedProject ".codex\skills");  Label = "Proyecto Codex skills" }
+        @{ Id = "claude"; BaseDir = (Join-Path $ResolvedProject ".claude"); Dir = (Join-Path $ResolvedProject ".claude\skills"); Label = "Project Claude skills" },
+        @{ Id = "cursor"; BaseDir = (Join-Path $ResolvedProject ".cursor"); Dir = (Join-Path $ResolvedProject ".cursor\skills"); Label = "Project Cursor skills" },
+        @{ Id = "codex";  BaseDir = (Join-Path $ResolvedProject ".codex");  Dir = (Join-Path $ResolvedProject ".codex\skills");  Label = "Project Codex skills" }
     )
 }
 
@@ -342,14 +342,14 @@ function Get-TargetSkillDirectories {
     if ($Scope -eq "global") {
         $targets += @{ Id = "agents"; BaseDir = (Join-Path $HOME ".agents"); Dir = (Join-Path $HOME ".agents\skills"); Label = "Global .agents\skills" }
     } else {
-        $targets += @{ Id = "agents"; BaseDir = (Join-Path $resolvedProject ".agents"); Dir = (Join-Path $resolvedProject ".agents\skills"); Label = "Proyecto .agents\skills" }
+        $targets += @{ Id = "agents"; BaseDir = (Join-Path $resolvedProject ".agents"); Dir = (Join-Path $resolvedProject ".agents\skills"); Label = "Project .agents\skills" }
     }
 
     $catalog = @(Get-ToolCatalog -Scope $Scope -ResolvedProject $resolvedProject)
 
     if ($SelectedTools.Count -gt 0) {
         if ($Scope -eq "project" -and ($SelectedTools -contains "antigravity")) {
-            Write-Host "[INFO] Antigravity ya lee <proyecto>\.agents\skills directamente." -ForegroundColor Gray
+            Write-Host "[INFO] Antigravity already reads <project>\.agents\skills directly." -ForegroundColor Gray
         }
         foreach ($tool in $catalog) {
             if ($SelectedTools -contains $tool.Id) {
@@ -364,14 +364,14 @@ function Get-TargetSkillDirectories {
         $detectedCount = 0
         foreach ($tool in $catalog) {
             if (Test-PathSafe -Path $tool.BaseDir) {
-                Write-Host ("[DETECTADA] {0} ({1})" -f $tool.Id, $tool.BaseDir) -ForegroundColor DarkCyan
+                Write-Host ("[DETECTED] {0} ({1})" -f $tool.Id, $tool.BaseDir) -ForegroundColor DarkCyan
                 $targets += $tool
                 $detectedCount++
             }
         }
         if ($detectedCount -eq 0) {
-            Write-Host "[INFO] No se detectaron carpetas previas de herramientas (.gemini/antigravity, .claude, .cursor, .codex)." -ForegroundColor Yellow
-            Write-Host "       Usa -Tools <lista> (ej. -Tools antigravity,claude) si deseas crearlas explicitamente." -ForegroundColor Gray
+            Write-Host "[INFO] No existing tool folders detected (.gemini/antigravity, .claude, .cursor, .codex)." -ForegroundColor Yellow
+            Write-Host "       Use -Tools <list> (e.g. -Tools antigravity,claude) to create them explicitly." -ForegroundColor Gray
         }
     }
     return $targets
@@ -389,7 +389,7 @@ function Invoke-PruneInDirectory {
         if ((Test-TargetBelongsToRepo -NormalizedTarget $currentTarget) -and (-not (Test-Path -LiteralPath $currentTarget))) {
             Remove-ReparsePointSafely -LinkPath $item.FullName
             if (-not $DryRun) {
-                Write-Host "[PRUNE] Enlace huerfano eliminado: $($item.FullName)" -ForegroundColor DarkYellow
+                Write-Host "[PRUNE] Removed broken link: $($item.FullName)" -ForegroundColor DarkYellow
             }
         }
     }
@@ -402,8 +402,8 @@ function Invoke-SyncSkills {
     $allOk = $true
 
     if ($skills.Count -eq 0) {
-        Write-Host "[INFO] No hay carpetas de skills propias en $SourceSkills todavia." -ForegroundColor Yellow
-        Write-Host "       Crea carpetas como skills\mi-skill\SKILL.md y vuelve a ejecutar." -ForegroundColor Gray
+        Write-Host "[INFO] No skill folders found in $SourceSkills yet." -ForegroundColor Yellow
+        Write-Host "       Create folders like skills\my-skill\SKILL.md and re-run." -ForegroundColor Gray
     }
 
     foreach ($entry in $TargetDirs) {
@@ -438,8 +438,8 @@ function Show-Status {
     $scope = if ([string]::IsNullOrWhiteSpace($BaseProjectPath)) { "global" } else { "project" }
     $targets = @(Get-TargetSkillDirectories -Scope $scope -BaseProjectPath $BaseProjectPath -WithTools $false -SelectedTools $SelectedTools -IncludeMissingForUninstall:($SelectedTools.Count -eq 0))
 
-    Write-Host "`n=== Estado de enlaces por skill hacia $SourceSkills ===" -ForegroundColor Cyan
-    Write-Host ("Skills propias en el repo: {0}" -f $skills.Count)
+    Write-Host "`n=== Skill Link Status for $SourceSkills ===" -ForegroundColor Cyan
+    Write-Host ("Skills in repository: {0}" -f $skills.Count)
 
     foreach ($entry in $targets) {
         $destDir = $entry.Dir
@@ -449,22 +449,22 @@ function Show-Status {
         try {
             $dirExists = Test-Path -LiteralPath $destDir -ErrorAction Stop
         } catch {
-            Write-Host "  [SIN ACCESO] No se pudo inspeccionar esta ruta." -ForegroundColor Red
+            Write-Host "  [NO ACCESS] Could not inspect this path." -ForegroundColor Red
             continue
         }
 
         if (-not $dirExists) {
             if ($entry.Id -ne "agents" -and (-not (Test-PathSafe -Path $entry.BaseDir))) {
-                Write-Host ("  [NO DETECTADA] No existe la carpeta base ({0})." -f $entry.BaseDir) -ForegroundColor DarkGray
+                Write-Host ("  [NOT DETECTED] Base folder does not exist ({0})." -f $entry.BaseDir) -ForegroundColor DarkGray
             } else {
-                Write-Host "  [NO EXISTE] Carpeta aun no creada." -ForegroundColor DarkGray
+                Write-Host "  [NOT CREATED] Folder does not exist yet." -ForegroundColor DarkGray
             }
             continue
         }
 
         if (Test-IsReparsePoint -Path $destDir) {
             $t = Get-LinkTargetNormalized -Path $destDir
-            Write-Host "  [WARN] La carpeta completa es un enlace (-> $t), no una carpeta combinada." -ForegroundColor Yellow
+            Write-Host "  [WARN] Entire folder is a link (-> $t), not a merged directory." -ForegroundColor Yellow
             continue
         }
 
@@ -478,13 +478,13 @@ function Show-Status {
             }
             if (-not $isOurs) { $externalCount++ }
         }
-        Write-Host ("  Skills de otros origenes preservadas: {0}" -f $externalCount) -ForegroundColor Gray
+        Write-Host ("  Preserved skills from other sources: {0}" -f $externalCount) -ForegroundColor Gray
 
         foreach ($skill in $skills) {
             $linkPath = Join-Path $destDir $skill.Name
             $normExpected = Normalize-PathValue $skill.FullName
             if (-not (Test-PathExistsRaw -Path $linkPath)) {
-                Write-Host ("  [FALTA]     {0}" -f $skill.Name) -ForegroundColor DarkGray
+                Write-Host ("  [MISSING]   {0}" -f $skill.Name) -ForegroundColor DarkGray
                 continue
             }
             if (Test-IsReparsePoint -Path $linkPath) {
@@ -492,12 +492,12 @@ function Show-Status {
                 $currentTarget = Get-LinkTargetNormalized -Path $linkPath
                 $kind = if ($item.PSObject.Properties['LinkType'] -and $item.LinkType) { $item.LinkType } else { "Link" }
                 if ($currentTarget -eq $normExpected) {
-                    Write-Host ("  [ENLAZADA]  {0} ({1})" -f $skill.Name, $kind) -ForegroundColor Green
+                    Write-Host ("  [LINKED]    {0} ({1})" -f $skill.Name, $kind) -ForegroundColor Green
                 } else {
-                    Write-Host ("  [OTRO DEST] {0} -> {1}" -f $skill.Name, $currentTarget) -ForegroundColor Yellow
+                    Write-Host ("  [OTHER TGT] {0} -> {1}" -f $skill.Name, $currentTarget) -ForegroundColor Yellow
                 }
             } else {
-                Write-Host ("  [DIR REAL]  {0} (skill local existente, no sobreescrita)" -f $skill.Name) -ForegroundColor Yellow
+                Write-Host ("  [REAL DIR]  {0} (existing local skill, preserved)" -f $skill.Name) -ForegroundColor Yellow
             }
         }
     }
@@ -520,7 +520,7 @@ function Invoke-Uninstall {
         try {
             $dirExists = Test-Path -LiteralPath $destDir -ErrorAction Stop
         } catch {
-            Write-Host "[SIN ACCESO] No se pudo leer $destDir" -ForegroundColor Red
+            Write-Host "[NO ACCESS] Could not read $destDir" -ForegroundColor Red
             continue
         }
         if (-not $dirExists) { continue }
@@ -528,7 +528,7 @@ function Invoke-Uninstall {
             $t = Get-LinkTargetNormalized -Path $destDir
             if (Test-TargetBelongsToRepo -NormalizedTarget $t) {
                 Remove-ReparsePointSafely -LinkPath $destDir
-                if (-not $DryRun) { Write-Host "[ELIMINADO] Enlace completo removido: $destDir" -ForegroundColor Green }
+                if (-not $DryRun) { Write-Host "[REMOVED] Whole-folder link removed: $destDir" -ForegroundColor Green }
             }
             continue
         }
@@ -540,7 +540,7 @@ function Invoke-Uninstall {
             if (Test-TargetBelongsToRepo -NormalizedTarget $currentTarget) {
                 Remove-ReparsePointSafely -LinkPath $item.FullName
                 if (-not $DryRun) {
-                    Write-Host "[ELIMINADO] Enlace de skill removido: $($item.FullName)" -ForegroundColor Green
+                    Write-Host "[REMOVED] Skill link removed: $($item.FullName)" -ForegroundColor Green
                 }
             }
         }
@@ -552,19 +552,19 @@ function Start-InteractiveMenu {
         $skills = @(Get-RepoSkills)
         Write-Host ""
         Write-Host "==========================================================" -ForegroundColor Cyan
-        Write-Host "  agent-skills | Enlaces por skill hacia .\.agents\skills " -ForegroundColor Cyan
+        Write-Host "  agent-skills | Per-skill links into .\.agents\skills    " -ForegroundColor Cyan
         Write-Host "==========================================================" -ForegroundColor Cyan
-        Write-Host ("Origen: {0} ({1} skill(s) propia(s))" -f $SourceSkills, $skills.Count)
+        Write-Host ("Source: {0} ({1} skill(s) in repo)" -f $SourceSkills, $skills.Count)
         Write-Host ""
-        Write-Host "  1) Enlazar mis skills globalmente ($HOME\.agents\skills)"
-        Write-Host "  2) Enlazar global + herramientas detectadas"
-        Write-Host "  3) Enlazar global + herramientas especificas (antigravity, claude, cursor, codex)"
-        Write-Host "  4) Enlazar mis skills en un proyecto (<proyecto>\.agents\skills)"
-        Write-Host "  5) Ver estado de enlaces y skills externas"
-        Write-Host "  6) Desinstalar solo mis enlaces globales"
-        Write-Host "  0) Salir"
+        Write-Host "  1) Link skills globally ($HOME\.agents\skills)"
+        Write-Host "  2) Link globally + detected tools"
+        Write-Host "  3) Link globally + specific tools (antigravity, claude, cursor, codex)"
+        Write-Host "  4) Link skills into a project (<project>\.agents\skills)"
+        Write-Host "  5) Show link status and external skills"
+        Write-Host "  6) Uninstall only repo links globally"
+        Write-Host "  0) Exit"
         Write-Host ""
-        $choice = Read-Host "Elige una opcion"
+        $choice = Read-Host "Choose an option"
 
         switch ($choice) {
             "1" {
@@ -576,7 +576,7 @@ function Start-InteractiveMenu {
                 $null = Invoke-SyncSkills -TargetDirs $targets
             }
             "3" {
-                $rawTools = Read-Host "Herramientas separadas por coma (antigravity,claude,cursor,codex,all)"
+                $rawTools = Read-Host "Comma-separated tools (antigravity,claude,cursor,codex,all)"
                 try {
                     $chosen = @(Resolve-RequestedTools -ToolArgs @($rawTools))
                 } catch {
@@ -584,32 +584,32 @@ function Start-InteractiveMenu {
                     continue
                 }
                 if ($chosen.Count -eq 0) {
-                    Write-Host "[ERROR] Debes indicar al menos una herramienta." -ForegroundColor Red
+                    Write-Host "[ERROR] Please specify at least one tool." -ForegroundColor Red
                     continue
                 }
                 $targets = @(Get-TargetSkillDirectories -Scope "global" -BaseProjectPath "" -WithTools $false -SelectedTools $chosen)
                 $null = Invoke-SyncSkills -TargetDirs $targets
             }
             "4" {
-                $proj = Read-Host "Ingresa la ruta del proyecto (ej. C:\Repo\mi-proyecto)"
+                $proj = Read-Host "Enter project path (e.g. C:\Repo\my-project)"
                 if ([string]::IsNullOrWhiteSpace($proj) -or -not (Test-Path -LiteralPath $proj)) {
-                    Write-Host "[ERROR] Ruta invalida o inexistente: $proj" -ForegroundColor Red
+                    Write-Host "[ERROR] Invalid or missing path: $proj" -ForegroundColor Red
                     continue
                 }
-                $askTools = Read-Host "¿Enlazar tambien en herramientas detectadas (.claude/.cursor/.codex) del proyecto? (s/N)"
-                $withTools = ($askTools -match '^[sSyY]')
+                $askTools = Read-Host "Also link into detected project tools (.claude/.cursor/.codex)? (y/N)"
+                $withTools = ($askTools -match '^[yYsS]')
                 $targets = @(Get-TargetSkillDirectories -Scope "project" -BaseProjectPath $proj -WithTools $withTools)
                 $null = Invoke-SyncSkills -TargetDirs $targets
             }
             "5" {
-                $proj = Read-Host "Ruta de proyecto a revisar (Enter para revisar global)"
+                $proj = Read-Host "Project path to check (press Enter for global)"
                 Show-Status -BaseProjectPath $proj
             }
             "6" {
                 Invoke-Uninstall -WithTools $true
             }
             "0" { return }
-            default { Write-Host "Opcion invalida." -ForegroundColor Yellow }
+            default { Write-Host "Invalid option." -ForegroundColor Yellow }
         }
     }
 }
@@ -620,7 +620,7 @@ if ($Help) {
 }
 
 if (-not (Test-Path -LiteralPath $SourceSkills)) {
-    Write-Host "[ERROR] No se encontro $SourceSkills" -ForegroundColor Red
+    Write-Host "[ERROR] Source directory not found: $SourceSkills" -ForegroundColor Red
     exit 1
 }
 
@@ -648,7 +648,7 @@ switch ($Mode) {
             $ProjectPath = (Get-Location).Path
         }
         if (-not (Test-Path -LiteralPath $ProjectPath)) {
-            Write-Host "[ERROR] El directorio del proyecto no existe: $ProjectPath" -ForegroundColor Red
+            Write-Host "[ERROR] Project directory does not exist: $ProjectPath" -ForegroundColor Red
             exit 1
         }
         $targets = @(Get-TargetSkillDirectories -Scope "project" -BaseProjectPath $ProjectPath -WithTools $IncludeTools.IsPresent -SelectedTools $ResolvedTools)

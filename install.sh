@@ -14,29 +14,29 @@ DRY_RUN=0
 
 show_help() {
   cat <<EOF
-Uso:
-  ./install.sh [opciones]
+Usage:
+  ./install.sh [options]
 
-Modos:
-  (sin argumentos)     Abre el menu interactivo
-  --global             Enlaza cada skill propia en ~/.agents/skills/<skill>
-  --project [RUTA]     Enlaza cada skill propia en <RUTA>/.agents/skills/<skill> (usa PWD si se omite RUTA)
-  --status [RUTA]      Muestra el estado de tus skills y detecta skills externas preservadas
-  --uninstall [RUTA]   Elimina solo los symlinks que apuntan a skills de este repositorio
+Modes:
+  (no arguments)       Opens the interactive menu
+  --global             Links each skill into ~/.agents/skills/<skill>
+  --project [PATH]     Links each skill into <PATH>/.agents/skills/<skill> (defaults to PWD if omitted)
+  --status [PATH]      Shows link status for your skills and counts preserved external skills
+  --uninstall [PATH]   Removes only symlinks pointing to skills in this repository
 
-Opciones:
-  --include-tools      Detecta herramientas existentes (.gemini/antigravity, .claude, .cursor, .codex) y enlaza en ellas
-  --tools <lista>      Lista explicita de herramientas (antigravity,claude,cursor,codex o all); crea sus carpetas si faltan
-  --prune              Elimina symlinks rotos en destino que apuntaban a skills borradas de este repo
-  --force              Respalda una skill real con el mismo nombre (.backup.FECHA) y reemplaza enlaces previos
-  --dry-run            Muestra las acciones sin realizar cambios
-  -h, --help           Muestra esta ayuda
+Options:
+  --include-tools      Detects existing tool folders (.gemini/antigravity, .claude, .cursor, .codex) and links into them
+  --tools <list>       Explicit list of tools (antigravity,claude,cursor,codex, or all); creates folders if missing
+  --prune              Removes broken symlinks at target that pointed to skills deleted from this repo
+  --force              Backs up an existing real skill folder (.backup.TIMESTAMP) and replaces previous links
+  --dry-run            Prints planned actions without making changes
+  -h, --help           Shows this help message
 
-Ejemplos:
+Examples:
   ./install.sh --global
   ./install.sh --global --include-tools
   ./install.sh --global --tools antigravity,claude
-  ./install.sh --project ~/proyectos/mi-app --tools claude,cursor
+  ./install.sh --project ~/projects/my-app --tools claude,cursor
   ./install.sh --status
   ./install.sh --uninstall --include-tools
 EOF
@@ -96,7 +96,7 @@ ensure_real_directory() {
     local resolved_dir
     resolved_dir="$(resolve_path "$dir_path")"
     if [[ "$resolved_dir" == "$norm_skills" ]]; then
-      echo "[ERROR] El directorio destino coincide con el origen del repositorio: $dir_path"
+      echo "[ERROR] Target directory matches repository source: $dir_path"
       return 1
     fi
     return 0
@@ -105,18 +105,18 @@ ensure_real_directory() {
   if [[ -L "$dir_path" ]]; then
     local t
     t="$(resolve_link_target "$dir_path")"
-    echo "[WARN] $dir_path es un enlace completo (-> $t), no un directorio real."
-    echo "       Para respetar skills de otros origenes, debe ser una carpeta real."
+    echo "[WARN] $dir_path is a whole-folder link (-> $t), not a real directory."
+    echo "       To preserve skills from other sources, it must be a real directory."
     return 1
   fi
 
   if [[ -e "$dir_path" ]]; then
-    echo "[ERROR] Existe un archivo (no directorio) en $dir_path"
+    echo "[ERROR] A file (not a directory) exists at $dir_path"
     return 1
   fi
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[DRY-RUN] Crearia carpeta destino: $dir_path"
+    echo "[DRY-RUN] Would create target directory: $dir_path"
     return 0
   fi
 
@@ -142,12 +142,12 @@ create_skill_symlink() {
   fi
 
   if [[ "$norm_link" == "$resolved_target" ]]; then
-    echo "[ERROR] No se puede enlazar una skill sobre si misma: $link_path"
+    echo "[ERROR] Cannot link a skill onto itself: $link_path"
     return 1
   fi
 
   if [[ ! -d "$resolved_target" ]]; then
-    echo "[ERROR] No existe la skill origen: $target_path"
+    echo "[ERROR] Source skill does not exist: $target_path"
     return 1
   fi
 
@@ -155,41 +155,41 @@ create_skill_symlink() {
     local current_target
     current_target="$(resolve_link_target "$link_path")"
     if [[ "$current_target" == "$resolved_target" ]]; then
-      echo "[OK] Ya enlazada: $link_path -> $resolved_target"
+      echo "[OK] Already linked: $link_path -> $resolved_target"
       return 0
     fi
     if [[ "$FORCE" -ne 1 ]]; then
-      echo "[WARN] Ya existe un symlink distinto en $link_path (apunta a '$current_target'). Usa --force para reemplazar."
+      echo "[WARN] A different symlink already exists at $link_path (points to '$current_target'). Use --force to replace."
       return 1
     fi
     if [[ "$DRY_RUN" -eq 1 ]]; then
-      echo "[DRY-RUN] Eliminaria symlink previo: $link_path"
+      echo "[DRY-RUN] Would remove previous symlink: $link_path"
     else
       rm "$link_path"
     fi
   elif [[ -e "$link_path" ]]; then
     if [[ "$FORCE" -ne 1 ]]; then
-      echo "[WARN] Ya existe una carpeta real con el mismo nombre en $link_path. Se respeta; usa --force para respaldarla y enlazar."
+      echo "[WARN] A real folder with the same name already exists at $link_path. Preserved; use --force to back up and link."
       return 1
     fi
     local stamp backup_path
     stamp="$(date +%Y%m%d-%H%M%S)"
     backup_path="${link_path}.backup.${stamp}"
     if [[ "$DRY_RUN" -eq 1 ]]; then
-      echo "[DRY-RUN] Respaldaria existente $link_path -> $backup_path"
+      echo "[DRY-RUN] Would back up existing $link_path -> $backup_path"
     else
       mv "$link_path" "$backup_path"
-      echo "[BACKUP] Movido existente a: $backup_path"
+      echo "[BACKUP] Moved existing folder to: $backup_path"
     fi
   fi
 
   if [[ "$DRY_RUN" -eq 1 ]]; then
-    echo "[DRY-RUN] Enlazaria skill: $link_path -> $resolved_target"
+    echo "[DRY-RUN] Would link skill: $link_path -> $resolved_target"
     return 0
   fi
 
   ln -s "$resolved_target" "$link_path"
-  echo "[OK] Symlink creado: $link_path -> $resolved_target"
+  echo "[OK] Symlink created: $link_path -> $resolved_target"
 }
 
 prune_in_directory() {
@@ -204,10 +204,10 @@ prune_in_directory() {
     t="$(resolve_link_target "$item")"
     if target_belongs_to_repo "$t" && [[ ! -d "$t" ]]; then
       if [[ "$DRY_RUN" -eq 1 ]]; then
-        echo "[DRY-RUN] Eliminaria symlink huerfano: $item"
+        echo "[DRY-RUN] Would remove broken symlink: $item"
       else
         rm "$item"
-        echo "[PRUNE] Symlink huerfano eliminado: $item"
+        echo "[PRUNE] Removed broken symlink: $item"
       fi
     fi
   done
@@ -242,7 +242,7 @@ resolve_requested_tools() {
         esac
         ;;
       *)
-        echo "[ERROR] Herramienta desconocida '$name'. Opciones validas: antigravity, claude, cursor, codex, all" >&2
+        echo "[ERROR] Unknown tool '$name'. Valid options: antigravity, claude, cursor, codex, all" >&2
         return 1
         ;;
     esac
@@ -261,9 +261,9 @@ tool_catalog() {
     printf '%s\n' "codex|Codex skills|$HOME/.codex|$HOME/.codex/skills"
   else
     proj="$(resolve_path "$proj")"
-    printf '%s\n' "claude|Proyecto Claude skills|$proj/.claude|$proj/.claude/skills"
-    printf '%s\n' "cursor|Proyecto Cursor skills|$proj/.cursor|$proj/.cursor/skills"
-    printf '%s\n' "codex|Proyecto Codex skills|$proj/.codex|$proj/.codex/skills"
+    printf '%s\n' "claude|Project Claude skills|$proj/.claude|$proj/.claude/skills"
+    printf '%s\n' "cursor|Project Cursor skills|$proj/.cursor|$proj/.cursor/skills"
+    printf '%s\n' "codex|Project Codex skills|$proj/.codex|$proj/.codex/skills"
   fi
 }
 
@@ -278,14 +278,14 @@ collect_targets() {
     printf '%s\n' "agents|Global .agents/skills|$HOME/.agents|$HOME/.agents/skills"
   else
     proj="$(resolve_path "$proj")"
-    printf '%s\n' "agents|Proyecto .agents/skills|$proj/.agents|$proj/.agents/skills"
+    printf '%s\n' "agents|Project .agents/skills|$proj/.agents|$proj/.agents/skills"
   fi
 
   if [[ -n "$selected_tools" ]]; then
     if [[ "$scope" == "project" ]]; then
       case " $selected_tools " in
         *" antigravity "*)
-          echo "[INFO] Antigravity ya lee <proyecto>/.agents/skills directamente." >&2
+          echo "[INFO] Antigravity already reads <project>/.agents/skills directly." >&2
           ;;
       esac
     fi
@@ -308,14 +308,14 @@ collect_targets() {
       rest="${rest#*|}"
       base_dir="${rest%%|*}"
       if [[ -d "$base_dir" ]]; then
-        echo "[DETECTADA] $tid ($base_dir)" >&2
+        echo "[DETECTED] $tid ($base_dir)" >&2
         printf '%s\n' "$line"
         detected=$((detected + 1))
       fi
     done < <(tool_catalog "$scope" "$proj")
     if [[ "$detected" -eq 0 ]]; then
-      echo "[INFO] No se detectaron carpetas previas de herramientas (.gemini/antigravity, .claude, .cursor, .codex)." >&2
-      echo "       Usa --tools <lista> (ej. --tools antigravity,claude) si deseas crearlas explicitamente." >&2
+      echo "[INFO] No existing tool folders detected (.gemini/antigravity, .claude, .cursor, .codex)." >&2
+      echo "       Use --tools <list> (e.g. --tools antigravity,claude) to create them explicitly." >&2
     fi
   fi
 }
@@ -328,8 +328,8 @@ sync_target_directories() {
   done < <(list_repo_skills)
 
   if [[ ${#skills[@]} -eq 0 ]]; then
-    echo "[INFO] No hay carpetas de skills propias en $SOURCE_SKILLS todavia."
-    echo "       Crea carpetas como skills/mi-skill/SKILL.md y vuelve a ejecutar."
+    echo "[INFO] No skill folders found in $SOURCE_SKILLS yet."
+    echo "       Create folders like skills/my-skill/SKILL.md and re-run."
   fi
 
   local entry rest label dest_dir
@@ -373,7 +373,7 @@ run_project() {
     proj="$(pwd -P)"
   fi
   if [[ ! -d "$proj" ]]; then
-    echo "[ERROR] El directorio del proyecto no existe: $proj"
+    echo "[ERROR] Project directory does not exist: $proj"
     return 1
   fi
   local targets=()
@@ -388,7 +388,7 @@ run_status() {
   local scope="global"
   if [[ -n "$proj" ]]; then
     if [[ ! -d "$proj" ]]; then
-      echo "[ERROR] El directorio del proyecto no existe: $proj"
+      echo "[ERROR] Project directory does not exist: $proj"
       return 1
     fi
     scope="project"
@@ -408,8 +408,8 @@ run_status() {
   done < <(collect_targets "$scope" "$proj" 0 "$TOOLS_RESOLVED" "$check_all")
 
   echo ""
-  echo "=== Estado de enlaces por skill hacia $SOURCE_SKILLS ==="
-  echo "Skills propias en el repo: ${#skills[@]}"
+  echo "=== Skill Link Status for $SOURCE_SKILLS ==="
+  echo "Skills in repository: ${#skills[@]}"
 
   local entry tid rest label base_dir dest_dir
   for entry in "${targets[@]}"; do
@@ -423,14 +423,14 @@ run_status() {
     echo "[$label] $dest_dir"
 
     if [[ -L "$dest_dir" ]]; then
-      echo "  [WARN] La carpeta completa es un enlace (-> $(resolve_link_target "$dest_dir")), no una carpeta combinada."
+      echo "  [WARN] Entire folder is a link (-> $(resolve_link_target "$dest_dir")), not a merged directory."
       continue
     fi
     if [[ ! -d "$dest_dir" ]]; then
       if [[ "$tid" != "agents" && ! -d "$base_dir" ]]; then
-        echo "  [NO DETECTADA] No existe la carpeta base ($base_dir)."
+        echo "  [NOT DETECTED] Base folder does not exist ($base_dir)."
       else
-        echo "  [NO EXISTE] Carpeta aun no creada."
+        echo "  [NOT CREATED] Folder does not exist yet."
       fi
       continue
     fi
@@ -450,7 +450,7 @@ run_status() {
       [[ "$is_ours" -eq 0 ]] && external_count=$((external_count + 1))
     done
     shopt -u nullglob
-    echo "  Skills de otros origenes preservadas: $external_count"
+    echo "  Preserved skills from other sources: $external_count"
 
     local skill skill_name link_path resolved_expected
     for skill in "${skills[@]+"${skills[@]}"}"; do
@@ -461,14 +461,14 @@ run_status() {
         local current
         current="$(resolve_link_target "$link_path")"
         if [[ "$current" == "$resolved_expected" ]]; then
-          echo "  [ENLAZADA]  $skill_name"
+          echo "  [LINKED]    $skill_name"
         else
-          echo "  [OTRO DEST] $skill_name -> $current"
+          echo "  [OTHER TGT] $skill_name -> $current"
         fi
       elif [[ -e "$link_path" ]]; then
-        echo "  [DIR REAL]  $skill_name (skill local existente, no sobreescrita)"
+        echo "  [REAL DIR]  $skill_name (existing local skill, preserved)"
       else
-        echo "  [FALTA]     $skill_name"
+        echo "  [MISSING]   $skill_name"
       fi
     done
   done
@@ -481,7 +481,7 @@ run_uninstall() {
   local check_all=0
   if [[ -n "$proj" ]]; then
     if [[ ! -d "$proj" ]]; then
-      echo "[ERROR] El directorio del proyecto no existe: $proj"
+      echo "[ERROR] Project directory does not exist: $proj"
       return 1
     fi
     scope="project"
@@ -505,10 +505,10 @@ run_uninstall() {
       t="$(resolve_link_target "$dest_dir")"
       if target_belongs_to_repo "$t"; then
         if [[ "$DRY_RUN" -eq 1 ]]; then
-          echo "[DRY-RUN] Eliminaria enlace completo: $dest_dir"
+          echo "[DRY-RUN] Would remove whole-folder link: $dest_dir"
         else
           rm "$dest_dir"
-          echo "[ELIMINADO] Enlace completo removido: $dest_dir"
+          echo "[REMOVED] Whole-folder link removed: $dest_dir"
         fi
       fi
       continue
@@ -523,10 +523,10 @@ run_uninstall() {
       current="$(resolve_link_target "$item")"
       if target_belongs_to_repo "$current"; then
         if [[ "$DRY_RUN" -eq 1 ]]; then
-          echo "[DRY-RUN] Eliminaria enlace de skill: $item"
+          echo "[DRY-RUN] Would remove skill link: $item"
         else
           rm "$item"
-          echo "[ELIMINADO] Enlace de skill removido: $item"
+          echo "[REMOVED] Skill link removed: $item"
         fi
       fi
     done
@@ -543,19 +543,19 @@ run_menu() {
 
     echo ""
     echo "=========================================================="
-    echo "  agent-skills | Enlaces por skill hacia ./.agents/skills "
+    echo "  agent-skills | Per-skill links into ./.agents/skills    "
     echo "=========================================================="
-    echo "Origen: $SOURCE_SKILLS (${#skills[@]} skill(s) propia(s))"
+    echo "Source: $SOURCE_SKILLS (${#skills[@]} skill(s) in repo)"
     echo ""
-    echo "  1) Enlazar mis skills globalmente (~/.agents/skills)"
-    echo "  2) Enlazar global + herramientas detectadas"
-    echo "  3) Enlazar global + herramientas especificas (antigravity, claude, cursor, codex)"
-    echo "  4) Enlazar mis skills en un proyecto (<proyecto>/.agents/skills)"
-    echo "  5) Ver estado de enlaces y skills externas"
-    echo "  6) Desinstalar solo mis enlaces globales"
-    echo "  0) Salir"
+    echo "  1) Link skills globally (~/.agents/skills)"
+    echo "  2) Link globally + detected tools"
+    echo "  3) Link globally + specific tools (antigravity, claude, cursor, codex)"
+    echo "  4) Link skills into a project (<project>/.agents/skills)"
+    echo "  5) Show link status and external skills"
+    echo "  6) Uninstall only repo links globally"
+    echo "  0) Exit"
     echo ""
-    read -r -p "Elige una opcion: " choice
+    read -r -p "Choose an option: " choice
     case "$choice" in
       1)
         INCLUDE_TOOLS=0
@@ -568,23 +568,23 @@ run_menu() {
         run_global || true
         ;;
       3)
-        read -r -p "Herramientas separadas por coma (antigravity,claude,cursor,codex,all): " raw_tools
+        read -r -p "Comma-separated tools (antigravity,claude,cursor,codex,all): " raw_tools
         TOOLS_RESOLVED="$(resolve_requested_tools "$raw_tools")" || continue
         if [[ -z "$TOOLS_RESOLVED" ]]; then
-          echo "[ERROR] Debes indicar al menos una herramienta."
+          echo "[ERROR] Please specify at least one tool."
           continue
         fi
         INCLUDE_TOOLS=0
         run_global || true
         ;;
       4)
-        read -r -p "Ingresa la ruta del proyecto (ej. ~/proyectos/mi-app): " proj
+        read -r -p "Enter project path (e.g. ~/projects/my-app): " proj
         if [[ -z "$proj" || ! -d "$proj" ]]; then
-          echo "[ERROR] Ruta invalida o inexistente: $proj"
+          echo "[ERROR] Invalid or missing path: $proj"
           continue
         fi
-        read -r -p "¿Enlazar tambien en herramientas detectadas (.claude/.cursor/.codex) del proyecto? (s/N): " ask_tools
-        if [[ "$ask_tools" =~ ^[sSyY] ]]; then
+        read -r -p "Also link into detected project tools (.claude/.cursor/.codex)? (y/N): " ask_tools
+        if [[ "$ask_tools" =~ ^[yYsS] ]]; then
           INCLUDE_TOOLS=1
         else
           INCLUDE_TOOLS=0
@@ -593,7 +593,7 @@ run_menu() {
         run_project "$proj" || true
         ;;
       5)
-        read -r -p "Ruta de proyecto a revisar (Enter para revisar global): " proj
+        read -r -p "Project path to check (press Enter for global): " proj
         TOOLS_RESOLVED=""
         run_status "$proj"
         ;;
@@ -603,7 +603,7 @@ run_menu() {
         run_uninstall ""
         ;;
       0) exit 0 ;;
-      *) echo "Opcion invalida." ;;
+      *) echo "Invalid option." ;;
     esac
   done
 }
@@ -649,7 +649,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --tools)
       if [[ $# -lt 2 ]]; then
-        echo "[ERROR] --tools requiere una lista (ej. --tools antigravity,claude)"
+        echo "[ERROR] --tools requires a list (e.g. --tools antigravity,claude)"
         exit 1
       fi
       if [[ -n "$TOOLS_RAW" ]]; then
@@ -685,7 +685,7 @@ while [[ $# -gt 0 ]]; do
       exit 0
       ;;
     *)
-      echo "[ERROR] Opcion desconocida: $1"
+      echo "[ERROR] Unknown option: $1"
       show_help
       exit 1
       ;;
@@ -697,7 +697,7 @@ if [[ -n "$TOOLS_RAW" ]]; then
 fi
 
 if [[ ! -d "$SOURCE_SKILLS" ]]; then
-  echo "[ERROR] No se encontro $SOURCE_SKILLS"
+  echo "[ERROR] Source directory not found: $SOURCE_SKILLS"
   exit 1
 fi
 
