@@ -132,6 +132,42 @@ chmod +x ./install.sh   # Solo si fuera necesario
 
 ---
 
+## Enlazar una sola skill manualmente
+
+Si en lugar de enlazar todas las skills del repositorio solo quieres enlazar una skill específica, puedes crear su enlace directamente sin afectar el resto de skills existentes en `.agents/skills`:
+
+### Windows (PowerShell)
+
+```powershell
+# Asegúrate de que la carpeta destino exista
+New-Item -ItemType Directory -Path "$HOME\.agents\skills" -Force | Out-Null
+
+# Enlace global (usa -ItemType Junction si no tienes Modo para programadores o permisos de Admin)
+New-Item -ItemType SymbolicLink `
+  -Path "$HOME\.agents\skills\<nombre-skill>" `
+  -Target "<ruta-repo>\.agents\skills\<nombre-skill>"
+
+# Enlace para un proyecto específico
+New-Item -ItemType Directory -Path "<ruta-proyecto>\.agents\skills" -Force | Out-Null
+New-Item -ItemType SymbolicLink `
+  -Path "<ruta-proyecto>\.agents\skills\<nombre-skill>" `
+  -Target "<ruta-repo>\.agents\skills\<nombre-skill>"
+```
+
+### macOS / Linux
+
+```bash
+# Enlace global
+mkdir -p ~/.agents/skills
+ln -s "<ruta-repo>/.agents/skills/<nombre-skill>" ~/.agents/skills/<nombre-skill>
+
+# Enlace para un proyecto específico
+mkdir -p "<ruta-proyecto>/.agents/skills"
+ln -s "<ruta-repo>/.agents/skills/<nombre-skill>" "<ruta-proyecto>/.agents/skills/<nombre-skill>"
+```
+
+---
+
 ## Rutas soportadas
 
 | Alcance | Carpeta destino (real) | Enlaces creados por cada skill |
